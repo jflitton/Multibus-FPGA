@@ -1,0 +1,19 @@
+# KiCad: backups, locks, local view settings
+*.kicad_prl
+*.bak
+*-backup*/
+.history/
+~*.lck
+\#auto_saved_files\#
+fp-info-cache
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Tool output
+hardware/fpga-check/venv/
+
+.DS_Store

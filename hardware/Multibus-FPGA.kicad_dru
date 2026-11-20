@@ -1,0 +1,26 @@
+(version 1)
+
+# Class spacings (Multibus-FPGA.kicad_pro) are the clearance to everything: vias, pads, the GND planes. Bus and Clock use
+# 0.15 mm there. Their wider spacings are only against crosstalk between parallel traces, so they apply trace to trace.
+# When both rules match (a clock trace beside a bus trace), the later one, 0.5 mm, wins.
+(rule "bus traces apart"
+  (constraint clearance (min 0.3mm))
+  (condition "(A.Type == 'Track' || A.Type == 'Arc') && (B.Type == 'Track' || B.Type == 'Arc') && (A.hasNetclass('Bus') || B.hasNetclass('Bus'))"))
+
+(rule "clock traces apart"
+  (constraint clearance (min 0.5mm))
+  (condition "(A.Type == 'Track' || A.Type == 'Arc') && (B.Type == 'Track' || B.Type == 'Arc') && (A.hasNetclass('Clock') || B.hasNetclass('Clock'))"))
+
+# At a pad, including between the legs of the 0.635 mm and 0.6 mm pitch parts, allow the Default spacing.
+(rule "spacing at pads"
+  (constraint clearance (min 0.15mm))
+  (condition "A.Type == 'Pad' || B.Type == 'Pad'"))
+
+# At the pins the clock spacing falls back to the base 0.15 mm, or a clock trace can't reach a 0.635 mm chip pin or a
+# 0.6 mm SO-DIMM pin. "At the pins" is a track piece lying wholly inside an F.Cu rule area named "pins": one around
+# each chip (its courtyard plus 0.6 mm) and one along each row of J4's pads, out to where the pin stubs end. A piece
+# that runs on out of the area gets the full 0.5 mm, so traces spread before they leave it. (A courtyard test isn't
+# enough: it exempts the whole of any track that merely touches the courtyard.) Later in the file, so it wins there.
+(rule "clock at the pins"
+  (constraint clearance (min 0.15mm))
+  (condition "(A.hasNetclass('Clock') || B.hasNetclass('Clock')) && (A.enclosedByArea('pins') || B.enclosedByArea('pins'))"))

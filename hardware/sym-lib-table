@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "Multibus-FPGA")(type "KiCad")(uri "${KIPRJMOD}/lib/Multibus-FPGA.kicad_sym")(options "")(descr "Multibus-FPGA parts, checked against primary sources"))
+)

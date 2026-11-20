@@ -1,0 +1,11 @@
+(footprint "Ejector_Hole"
+  (version 20240108)
+  (generator "Multibus-FPGA")
+  (layer "F.Cu")
+  (descr "Card ejector mounting hole, IEEE 796 Fig. 33: 0.109 in, unplated")
+  (tags "Multibus ejector")
+  (attr exclude_from_pos_files exclude_from_bom board_only)
+  (fp_text reference "REF**" (at 0 -2.5) (layer "F.SilkS") hide (effects (font (size 1 1) (thickness 0.15))))
+  (fp_text value "Ejector_Hole" (at 0 2.5) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
+  (pad "" np_thru_hole circle (at 0 0) (size 2.7686 2.7686) (drill 2.7686) (layers "*.Cu" "*.Mask"))
+)
