@@ -55,14 +55,14 @@ the 2026-11-16 parts change, so its row details below are history:
 ```
  front edge (faces the front of the cage)                    ejector holes at both top corners
  ┌───────────────────────────────────────────────────────────────────────────┐
- │          skt│ module (USB-C at this corner, x 3.9-4.3)                    │
+ │      D1  skt│ module (USB-C at this corner, x 3.9-4.3)                    │
  │          ║  │   socket runs front → back, pin 1 at the front              │
  │          ║  │   x 2.9-4.3, y 3.2-6.2                                      │
  │          ║  │   microSD underneath at the back end   ┌──────────────────┐ │
  │                                                      │ [expansion strip]│ │
  │                                                      │  adapter on both │ │
  │      Q5  XB 165 595                          LDO     │  strips, up to   │ │
- │ D1  ·····G·····  resistors                           │  100 × 100 mm    │ │
+ │     ·····G·····  resistors                           │  100 × 100 mm    │ │
  │  Q4 Q1 RX Q3 Q2  XA       XD                         │ [P2 socket strip]│ │
  └─────────────────── P1 fingers ──────────────────────────── P2 fingers ─────┘
  bus edge
@@ -88,8 +88,8 @@ the 2026-11-16 parts change, so its row details below are history:
   centreline 3.4 mm above the carrier, so its underside is about 2.9 mm up, with the microSD socket and the module's
   own small parts below it. The microSD is on the underside at the back end: with the card out of the cage, unlatch
   the module (it tilts up 25°) to change it.
-- **Regulator and its capacitors** by P1's +5 V pins 81–84, right of XD; **the diode** by pins 3–6 at the left end
-  (Power). The 22 µF for the module's 5 V pins sits beside the socket's pins 2–12.
+- **Regulator and its capacitors** by P1's +5 V pins 81–84, right of XD. **The diode** at the socket's front end,
+  beside the 22 µF for the module's 5 V pins, which sits by the socket's pins 2–12 (Power).
 - **P2 socket strip** directly over the P2 fingers, each column over its pair of fingers (both 0.100 in pitch), and
   the **expansion socket strip** 3.6 in above it, its pin 1 straight above J3's pin 1, on the same 0.100 in grid: an
   adapter is held along both strips' shared length, and J5 is as close to the module as it can be. J3's near row to
@@ -125,6 +125,12 @@ a radio gets them through its own adapter (P4, S5).
   the diode keeps the bus from feeding a USB host and a host from feeding the bus (E2). The module sees about 4.0–4.4 V
   from the bus, which its SY8008 regulators accept; with a cable attached it runs from USB. GND from P1 1, 2, 11, 12,
   75, 76, 85, 86 to the ground plane. Nothing else from P1's power pins (E1).
+- **+5V_MOD stays in the socket corner** [decided 2026-11-21]: the diode sits at the socket, so +5V_MOD is only the
+  22 mm of 1.0 mm trace from its cathode to C26 and the socket's pins 2–12, and the long run up from pins 3–6 is +5V_A.
+  Electrically it makes no difference which end the diode is at. The point is to keep anything else off +5V_MOD: a
+  part on it would run from a USB host while the cage is off, and get about 4.2 V with it on. Any new 5 V load
+  goes on +5V_A or +5V_B. A wrong connection to +5V_MOD would also show up in layout, as an unrouted line running
+  all the way to the socket corner.
 - **3.3 V from the regulator**, fed from +5V_B: the 11 logic chips (tens of mA) and up to 500 mA for adapters (E5).
   It drops at most 1.2 V at 800 mA (NCP1117 p. 3), so it needs about 4.5 V in at full load. Worst case about 1.1 W,
   so its tab (3.3 V) has nine vias into the 3.3 V plane, which spreads the heat. The current the drivers sink comes
