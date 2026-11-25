@@ -5,13 +5,13 @@
       "Application": "Pcbnew",
       "Version": "10.0.3"
     },
-    "CreationDate": "2026-11-21T08:13:02-07:00"
+    "CreationDate": "2026-11-25T06:56:38-07:00"
   },
   "GeneralSpecs": {
     "ProjectId": {
       "Name": "Multibus-FPGA",
       "GUID": "4d756c74-6962-4757-932d-465047412e6b",
-      "Revision": "0.9"
+      "Revision": "A"
     },
     "Size": {
       "X": 304.85,

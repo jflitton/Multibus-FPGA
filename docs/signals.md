@@ -1,6 +1,6 @@
 # Multibus-FPGA: signal table
 
-**Status: hardware v0.9.** Every P1 line plus P2's
+**Status: hardware Rev A.** Every P1 line plus P2's
 A20–A23, what the card does with it, and the buffer group it goes through. The buffer list, FPGA pin count and chip
 count at the end come straight from these rows. Requirement IDs (B2, R2, …) are in
 [`requirements.md`](requirements.md); pin numbers and driver classes are from [796] Table 3 and Table 4 (see
@@ -146,7 +146,7 @@ SN74 maxima at 3.3 V: '162244 1.2–4.0 ns; '162245 A→B 3.3, B→A 4.0, enable
 enable 5.4, disable 5.5 ns; 'LVC2G32 4.8 ns; ECP5 −6 clock-to-out 6.8 ns (DS Table 3.22), taken as ≈ 8 ns with the
 I/O adder. FPGA pin-to-pin ≈ 15 ns [estimate]: Lattice gives 4.5–6.1 ns typical for decoders and muxes at the −8
 grade with fast 2.5 V I/O (DS Table 3.19); the −6 grade and slow 3.3 V outputs are slower. First nextpnr figure
-(−6, `hardware/fpga-check`, one gate level): 6.8 ns from a command input to DAT_DIR or XACK_EN, without the pad
+(−6, `hardware/fpga-check`, one gate level): 6.91 ns from a command input to DAT_DIR or XACK_EN, without the pad
 buffers, which tCO's 6.8 ns suggests add about 4–5 ns; the real logic is checked under V2.
 
 | Path | Limit | Estimate | Note |

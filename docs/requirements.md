@@ -1,6 +1,6 @@
 # Multibus-FPGA: requirements
 
-**Status: hardware v0.9.** The v0.9 board is designed to meet everything here; the gateware is still to come. Nothing
+**Status: hardware Rev A.** The Rev A board is designed to meet everything here; the gateware is still to come. Nothing
 here is a design choice unless it's tagged **[decided]**. The signal table ([`signals.md`](signals.md)) and the carrier
 ([`carrier.md`](carrier.md)) trace every component back to an ID here.
 
@@ -24,18 +24,18 @@ here is a design choice unless it's tagged **[decided]**. The signal table ([`si
 | ID | Requirement | Source |
 |---|---|---|
 | **S1** | **A general Multibus I (IEEE 796) card:** anything a 796 board can do on P1, plus 24-bit addressing on P2. The first system is the NDS-II NRM, and its first job there is the **iSBC 215**, keeping the disk on SD so the Priam can retire. iLBX on P2 is out of scope. | [decided] 2026-11-14 |
-| **S2** | **Preserve the ability to take any role:** the NRM's boards in §2 as the first concrete targets, and the generic 796 functions in R7. v0.9 only has to run the analyzer and the 215. | [decided] 2026-11-14 |
+| **S2** | **Preserve the ability to take any role:** the NRM's boards in §2 as the first concrete targets, and the generic 796 functions in R7. Rev A only has to run the analyzer and the 215. | [decided] 2026-11-14 |
 | **S3** | **The bus logic lives in an FPGA.** Module: iCESugar-Pro v1.3 (Lattice LFE5U-25F, 24K LUTs, 32 MB SDRAM, on-module microSD slot, iCELink USB) on a carrier in a right-angle SO-DIMM socket. | [decided] 2026-11-14 |
 | **S4** | Bus behaviour is logic in the FPGA, not code on a CPU. Whether the 215's host protocol is a state machine or a soft CPU is decided later. | [decided] 2026-11-14 |
 | **S5** | **No second processor.** Every spare FPGA pin goes to one expansion connector (P4); a radio, if a role ever needs one (the 550), is just an adapter on it. | [proposed] |
-| **S6** | **v0.9 connects every P1 signal line to the FPGA** through drivers and receivers that meet §3, and A20–A23 through the 24-bit adapter (P3), so any role is possible with a new bitstream, not new hardware. | [proposed]; follows from S1, S2 |
+| **S6** | **Rev A connects every P1 signal line to the FPGA** through drivers and receivers that meet §3, and A20–A23 through the 24-bit adapter (P3), so any role is possible with a new bitstream, not new hardware. | [proposed]; follows from S1, S2 |
 | **S7** | Parts: leaded, long-term, multi-source where possible; no BGA soldered on the carrier (the module's BGA is factory-assembled). State the availability horizon of key parts. | [decided] 2026-11-14 (parts preferences) |
 
 ## 2. Roles
 
-What each role needs from the bus. "v0.9" says whether v0.9 must run it or only keep it possible (S2).
+What each role needs from the bus. "Rev A" says whether Rev A must run it or only keep it possible (S2).
 
-| ID | Role | v0.9 | Bus signals used | Notes |
+| ID | Role | Rev A | Bus signals used | Notes |
 |---|---|---|---|---|
 | **R1** | **Bus analyzer** | **run, first bitstream** | receives all 59 bussed P1 signals plus its own BPRN/; drives only BPRO/, BREQ/ held inactive (R1.2) | answers the open questions on the real NRM before anything drives the bus |
 | **R2** | **iSBC 215** | **run** | 49 [HRM Table 2-1]: ADR0–13, DAT0–F, BHEN; MRDC/MWTC out; IOWC in; XACK; BCLK, BREQ, BPRN, BPRO, BUSY, CBRQ; INIT; one INT | P2 unused |

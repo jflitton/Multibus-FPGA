@@ -4,7 +4,7 @@ A reconfigurable IEEE 796 (Multibus I) board: a carrier board for an FPGA module
 Multibus boards via custom bitstreams.  Every P1 signal reaches the FPGA, while P2 signals can be connected via
 optional expansion boards.
 
-**Status: hardware v0.9.** The schematic and PCB are complete: routed, ERC and DRC clean, with fabrication files in
+**Status: hardware Rev A.** The schematic and PCB are complete: routed, ERC and DRC clean, with fabrication files in
 [`hardware/fab/`](hardware/fab/). The board is untested and no gateware exists.
 
 ## The design
@@ -45,7 +45,7 @@ requirement ID.
 | [`docs/roles.md`](docs/roles.md) | the boards it stands in for, and the bus analyzer |
 | [`docs/references.md`](docs/references.md) | sources: specs, manuals, firmware, data sheets |
 | [`hardware/`](hardware/) | KiCad 10 project: one flat schematic sheet, the 4-layer PCB, the FPGA pin map ([`fpga-pins.csv`](hardware/fpga-pins.csv)) |
-| [`hardware/fab/`](hardware/fab/) | v0.9 Gerbers and drill files, and the JLCPCB BOM and placement for J4 |
+| [`hardware/fab/`](hardware/fab/) | Rev A Gerbers and drill files, and the JLCPCB BOM and placement for J4 |
 | [`hardware/lib/`](hardware/lib/README.md) | symbols and footprints, each checked against its data sheet or drawing |
 | [`hardware/layout/`](hardware/layout/README.md) | the scripts that built the board outline, placement and pin assignment |
 | [`hardware/fpga-check/`](hardware/fpga-check/) | re-checks the pin map with the FPGA tools |
@@ -60,7 +60,7 @@ them.
 
 ## Building a board
 
-The PCB is a 4-layer JLCPCB stack (JLC04161H-3313) with bevelled edge fingers. J4, the 0.6 mm-pitch SO-DIMM socket,
+The PCB is a 4-layer JLCPCB stack (JLC04161H-7628) with bevelled edge fingers. J4, the 0.6 mm-pitch SO-DIMM socket,
 is the one part for the assembler ([`hardware/fab/`](hardware/fab/) has its BOM and placement); everything else is
 hand-soldered. Program a new module on the bench before it first goes into a system: modules ship with a demo
 bitstream that could drive the bus.

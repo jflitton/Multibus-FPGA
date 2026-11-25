@@ -1,6 +1,6 @@
 # Multibus-FPGA: carrier board
 
-**Status: hardware v0.9.** Everything outside the FPGA. Each part
+**Status: hardware Rev A.** Everything outside the FPGA. Each part
 traces to a requirement in [`requirements.md`](requirements.md) or a row of [`signals.md`](signals.md). The FPGA's
 internals are a separate document, later; the carrier needs only BCLK/ and CCLK/ on clock inputs, the control-pin
 pulls and bank rules in `signals.md`, and command-to-release paths of about 15 ns inside the FPGA (B8).

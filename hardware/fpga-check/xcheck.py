@@ -1,9 +1,10 @@
 # Check fpga-pins.csv against the ECP5 toolchain's own package database (Project Trellis, LFE5U-25F, CABGA256):
-# every ball exists, is used once, and has the pad name and bank the CSV says.
-import csv, json, os, sys
-import yowasp_nextpnr_ecp5
+# every ball exists, is used once, and has the pad name and bank the CSV says. The database is the one beside
+# nextpnr-ecp5 on PATH: <suite>/bin/nextpnr-ecp5 and <suite>/share/trellis/database.
+import csv, json, os, shutil, sys
 
-db = json.load(open(os.path.join(os.path.dirname(yowasp_nextpnr_ecp5.__file__),
+nextpnr = shutil.which('nextpnr-ecp5') or sys.exit('FAIL: nextpnr-ecp5 is not on PATH')
+db = json.load(open(os.path.join(os.path.dirname(nextpnr), '..',
                                  'share/trellis/database/ECP5/LFE5U-25F/iodb.json')))
 pkg = db['packages']['CABGA256']
 meta = {(m['row'], m['col'], m['pio']): m for m in db['pio_metadata']}
