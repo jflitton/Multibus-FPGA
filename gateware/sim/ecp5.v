@@ -17,7 +17,9 @@
 `define ECP5_TCO_CLK `MTM(1.0, 2.8, 4.1)
 
 // EHXPLLL, as rtl/pll.v uses it: CLKOP at 100 MHz and CLKOS the same, later by its CPHASE and FPHASE, both starting
-// once CLKI has toggled for 1 µs, and LOCK with them. CLKI's own frequency isn't checked.
+// once CLKI has toggled for 1 µs, and LOCK with them. CLKI's own frequency isn't checked. With DPHASE_SOURCE
+// "ENABLED" and PHASESEL 00, each falling edge of PHASESTEP moves CLKOS 1/8 VCO cycle, later with PHASEDIR 0
+// (FPGA-TN-02200 §18.4.1); edges already on their way keep their time, so a step later stretches one cycle.
 module EHXPLLL #(
     parameter PLLRST_ENA = "DISABLED", INTFB_WAKE = "DISABLED", STDBY_ENABLE = "DISABLED",
     parameter DPHASE_SOURCE = "DISABLED", OUTDIVIDER_MUXA = "DIVA", OUTDIVIDER_MUXB = "DIVB",
@@ -44,8 +46,15 @@ module EHXPLLL #(
     end
     // VCO cycles: 10 ns / CLKOS_DIV; CPHASE counts them and FPHASE eighths of one
     localparam real SHIFT = ((CLKOS_CPHASE - CLKOP_CPHASE) + (CLKOS_FPHASE - CLKOP_FPHASE) / 8.0) * 10.0 / CLKOS_DIV;
+    real shift = SHIFT;
+    integer steps = 0;
+    always @(negedge PHASESTEP)
+        if (LOCK && DPHASE_SOURCE == "ENABLED" && {PHASESEL1, PHASESEL0} == 2'b00) begin
+            steps = steps + (PHASEDIR ? -1 : 1);
+            shift = SHIFT + steps * 10.0 / (8 * CLKOS_DIV);
+        end
     reg clkos = 1'b0;
-    always @(CLKOP) clkos <= #(SHIFT) CLKOP;
+    always @(CLKOP) clkos <= #(shift) CLKOP;
     assign CLKOS = clkos;
     assign {CLKOS2, CLKOS3, CLKINTFB, INTLOCK, REFCLK} = 5'b0;
 endmodule

@@ -26,11 +26,13 @@ BENCHES = {  # top level: (sources, cocotb module)
     "tb_card": (RTL + sorted((GATEWARE / "analyzer").glob("*.v")) +
                 [HERE / f for f in ("ecp5.v", "parts.v", "is42s16.v", "carrier.v", "tb_card.v")], "bench_card"),
     "tb_sdram": (RTL + [HERE / f for f in ("ecp5.v", "is42s16.v", "tb_sdram.v")], "bench_sdram"),
+    "tb_uart": ([GATEWARE / "rtl" / "uart.v", HERE / "tb_uart.v"], "bench_uart"),
 }
 sys.path.insert(0, str(HERE))
 
 
-CARD_TESTS = ["power_up_test", "inputs_test", "init_from_bus_test", "sdram_test"]  # bench_card.py's
+CARD_TESTS = ["power_up_test", "inputs_test", "init_from_bus_test", "sdram_test", "capture_test", "link_test",
+              "arm_test", "phase_test"]  # bench_card.py's
 _runners: dict = {}
 
 
@@ -65,6 +67,11 @@ def test_card(corner: str, test: str) -> None:
 @pytest.mark.parametrize("corner", list(CORNERS))
 def test_sdram_traffic(corner: str) -> None:
     run("tb_sdram", "sdram_traffic_test", corner)
+
+
+@pytest.mark.parametrize("test", ["uart_rx_test", "uart_tx_test"])
+def test_uart(test: str) -> None:  # no I/O delays in it: one corner
+    run("tb_uart", test, "typ")
 
 
 def test_carrier_matches_schematic() -> None:

@@ -10,9 +10,14 @@
 // Every command, address and data bit leaves from a register in its pin's I/O cell, and the read data enters one
 // (explicit primitives: nextpnr packs them, and the bench's models give them the data sheets' timing). The commands
 // are one clock behind the state machine's registers. The SDRAM's clock leaves through an output DDR register from
-// the PLL's 270° output. A READ's data is in the input registers RD_LAT clocks after the READ left its register.
+// the PLL's second output (262.5° later, SDRAM_PHASE). A READ's data is in the input registers RD_LAT clocks after the READ left its register.
 // The data enable is a single register in the fabric, so it turns on a clock before the first WRITE and off two
 // clocks after the last, which leaves its timing slack.
+//
+// `reinit` runs the power-up sequence again without its 200 µs wait: precharge all, eight refreshes, the mode
+// register. memtest.v's run from the host starts with it, so an SDRAM that took a bad command while its clock's
+// phase was being swept (docs/gateware.md, Clock phase) starts clean. It waits for the block being issued, the
+// reads still coming back, the row's tRAS and write recovery, and the data enable off; no block is taken meanwhile.
 
 `default_nettype none
 
@@ -23,8 +28,9 @@ module sdram #(
     parameter integer RD_LAT      = 4                          // CAS latency 3, + 1 for the input register
 ) (
     input  wire          clk,
-    input  wire          clk_sdram,  // clk, 270° later
+    input  wire          clk_sdram,  // clk, 262.5° later (pll.v)
     input  wire          rst,
+    input  wire          reinit,
     output reg           ready = 1'b0,
 
     input  wire          req_valid,
@@ -106,6 +112,7 @@ module sdram #(
     reg [1:0]     oe_hold = 2'd0;      // clocks the data stays driven after the last WRITE
     reg [9:0]     ref_t = 10'd0;
     reg           ref_pend = 1'b0;
+    reg           re_pend = 1'b0;
     reg           open = 1'b0;
     reg [12:0]    open_row = 13'd0;
     reg [1:0]     open_bank = 2'd0;
@@ -118,7 +125,7 @@ module sdram #(
     reg [127:0]   rbuf = 128'd0;
 
     wire hit = open && q_row == open_row && q_bank == open_bank;
-    wire take = n_valid && ready && !ref_pend && hit && (!n_we || rtw == 3'd0) &&
+    wire take = n_valid && ready && !ref_pend && !re_pend && hit && (!n_we || rtw == 3'd0) &&
                 (busy ? wi == 3'd7 : wait_n == 3'd0);
 
     always @(posedge clk) begin
@@ -144,8 +151,10 @@ module sdram #(
             n_wdata <= req_wdata;
         end
 
+        if (reinit) re_pend <= 1'b1;
+
         if (rst) begin
-            ready <= 1'b0; dqm <= 1'b1; dq_t <= 1'b1; oe_hold <= 2'd0; n_valid <= 1'b0;
+            ready <= 1'b0; dqm <= 1'b1; dq_t <= 1'b1; oe_hold <= 2'd0; n_valid <= 1'b0; re_pend <= 1'b0;
             init_n <= INIT_CLOCKS; init_refs <= 4'd0; ist <= 2'd0; wait_n <= 3'd0;
             open <= 1'b0; busy <= 1'b0; ref_pend <= 1'b0; rv <= 0; rl <= 0;
         end else if (!ready) begin
@@ -153,13 +162,13 @@ module sdram #(
             if (wait_n != 3'd0) wait_n <= wait_n - 3'd1;
             else case (ist)
                 2'd0: if (init_n != 16'd0) init_n <= init_n - 16'd1;
-                      else begin cmd <= C_PRE; a <= 13'h0400; wait_n <= T_RP - 1; ist <= 2'd1; end
+                      else begin cmd <= C_PRE; a <= 13'h0400; open <= 1'b0; wait_n <= T_RP - 1; ist <= 2'd1; end
                 2'd1: begin
                     cmd <= C_REF; wait_n <= T_RC - 1; init_refs <= init_refs + 4'd1;
                     if (init_refs == N_INIT_REF - 1) ist <= 2'd2;
                 end
                 2'd2: begin cmd <= C_MRS; a <= MODE; ba <= 2'd0; wait_n <= T_MRD - 1; ist <= 2'd3; end
-                2'd3: begin ready <= 1'b1; dqm <= 1'b0; ref_t <= REFI - 1; end
+                2'd3: begin ready <= 1'b1; dqm <= 1'b0; ref_t <= REFI - 1; ref_pend <= 1'b0; end
             endcase
         end else begin
             if (ref_t == 10'd0) begin
@@ -186,7 +195,11 @@ module sdram #(
                 if (wi == 3'd7 && !take) busy <= 1'b0;
             end else if (wait_n != 3'd0)
                 wait_n <= wait_n - 3'd1;
-            else if (ref_pend || (n_valid && !hit)) begin
+            else if (re_pend) begin
+                if (tras == 3'd0 && pre_gap == 2'd0 && dq_t && rv == 0) begin
+                    ready <= 1'b0; re_pend <= 1'b0; ist <= 2'd0; init_n <= 16'd0; init_refs <= 4'd0;
+                end
+            end else if (ref_pend || (n_valid && !hit)) begin
                 if (open) begin
                     if (tras == 3'd0 && pre_gap == 2'd0) begin
                         cmd <= C_PRE; a <= 13'h0400; open <= 1'b0; wait_n <= T_RP - 1;

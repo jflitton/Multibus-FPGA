@@ -24,11 +24,12 @@ module card_io (
     output wire        BCLK_OUT, CCLK_OUT, BCLK_EN, CCLK_EN,
     output wire        SR_STB, SR_CLK, SR_DOUT,
     input  wire        SR_DIN,
-    // the bus, synchronised, 1 = asserted (bus_in.v)
+    // the bus, synchronised, 1 = asserted, the control lines filtered (bus_in.v)
     output wire [23:0] adr,
     output wire [15:0] dat,
     output wire        bhen, lock, inta, mrdc, mwtc, iorc, iowc,
     output wire        xack, init, inh1, inh2, cclk,
+    output wire [9:0]  glitch,
     output wire [1:0]  bclk, busy, cbrq, bprn,
     output wire [7:0]  int_in,
     // state
@@ -48,7 +49,7 @@ module card_io (
         .IORC(IORC), .IOWC(IOWC), .XACK_IN(XACK_IN), .INIT_IN(INIT_IN), .INH1_IN(INH1_IN), .INH2_IN(INH2_IN),
         .CCLK_IN(CCLK_IN), .BCLK_IN(BCLK_IN), .BUSY_IN(BUSY_IN), .CBRQ_IN(CBRQ_IN), .BPRN_IN(BPRN_IN),
         .adr(adr), .dat(dat), .bhen(bhen), .lock(lock), .inta(inta), .mrdc(mrdc), .mwtc(mwtc), .iorc(iorc),
-        .iowc(iowc), .xack(xack), .init(init), .inh1(inh1), .inh2(inh2), .cclk(cclk),
+        .iowc(iowc), .xack(xack), .init(init), .inh1(inh1), .inh2(inh2), .cclk(cclk), .glitch(glitch),
         .bclk(bclk), .busy(busy), .cbrq(cbrq), .bprn(bprn)
     );
 

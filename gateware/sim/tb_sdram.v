@@ -8,10 +8,10 @@ module tb_sdram;
     reg clk25 = 1'b0;
     always #20 clk25 = ~clk25;
     wire clk, clk_sdram, locked, rst;
-    pll_100 pll (.clk25(clk25), .clk(clk), .clk_sdram(clk_sdram), .locked(locked));
+    pll_100 pll (.clk25(clk25), .clk(clk), .clk_sdram(clk_sdram), .locked(locked), .step(1'b0));
     reset_sync rs (.clk(clk), .locked(locked), .rst(rst));
 
-    reg          req_valid = 1'b0, req_we = 1'b0;
+    reg          req_valid = 1'b0, req_we = 1'b0, reinit = 1'b0;
     reg  [20:0]  req_addr = 21'd0;
     reg  [127:0] req_wdata = 128'd0;
     wire         ready, req_ready, rd_valid;
@@ -22,7 +22,7 @@ module tb_sdram;
     wire [1:0] SDRAM_BA, SDRAM_DQM;
     wire [15:0] SDRAM_DQ;
     sdram #(.COLS(512), .INIT_CLOCKS(2010)) sd (
-        .clk(clk), .clk_sdram(clk_sdram), .rst(rst), .ready(ready),
+        .clk(clk), .clk_sdram(clk_sdram), .rst(rst), .reinit(reinit), .ready(ready),
         .req_valid(req_valid), .req_ready(req_ready), .req_we(req_we), .req_addr(req_addr),
         .req_wdata(req_wdata), .rd_valid(rd_valid), .rd_data(rd_data),
         .SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_CS_N(SDRAM_CS_N), .SDRAM_RAS_N(SDRAM_RAS_N),

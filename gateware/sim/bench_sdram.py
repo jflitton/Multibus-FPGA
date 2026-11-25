@@ -2,8 +2,11 @@
 
 Runs of blocks in one row, either way; a write straight after reads still on their way back, and a read straight
 after a write to the same block; row and bank changes; idle spells long enough for refreshes to fall in them,
-traffic that a refresh has to interrupt, and a refresh falling due at each clock around a row opening. Every read must return what was last written; the model must see no rule
-or timing broken, and DQ never driven from both ends. Also: a run in one row goes at a block every 8 clocks.
+traffic that a refresh has to interrupt, and a refresh falling due at each clock around a row opening; reinits
+(the power-up sequence again, as before a memory test from the host) straight after blocks either way, with rows
+open and reads on their way back. Every read must return what was last written; the model must see no rule or
+timing broken, and DQ never driven from both ends. Also: a run in one row goes at a block every 8 clocks. Reinits
+also fall at each clock around a row opening.
 """
 
 from __future__ import annotations
@@ -114,6 +117,25 @@ async def sdram_traffic_test(dut):
             await FallingEdge(dut.clk)
         await p.op(d % 2 == 0, addr(ROWS[d % len(ROWS)], d % 4, d), rng.getrandbits(128))
 
+    async def reinit() -> None:
+        dut.reinit.value = 1
+        await FallingEdge(dut.clk)
+        dut.reinit.value = 0
+        while str(dut.ready.value) == "1":
+            await FallingEdge(dut.clk)
+        while str(dut.ready.value) != "1":
+            await FallingEdge(dut.clk)
+
+    # A reinit at each clock around a row opening and its block: the row stays open for tRAS, and a write's
+    # recovery, before the precharge
+    reinits = 0
+    for d in range(14):
+        await p.op(d % 2 == 0, addr(ROWS[(d + 1) % len(ROWS)], d % 4, 40 + d), rng.getrandbits(128))
+        for _ in range(d):
+            await FallingEdge(dut.clk)
+        await reinit()
+        reinits += 1
+
     # Mixed
     for _ in range(300):
         row, bank, blk = rng.choice(ROWS), rng.randrange(4), rng.randrange(BLOCKS_PER_ROW)
@@ -127,6 +149,9 @@ async def sdram_traffic_test(dut):
             elif r < 0.15:
                 we = not we                                   # carry on the other way
             blk = (blk + 1) % BLOCKS_PER_ROW
+            if rng.random() < 0.02:
+                await reinit()
+                reinits += 1
         r = rng.random()
         if r < 0.02:
             await p.idle(1000)                                # a refresh or two with nothing to do
@@ -143,7 +168,8 @@ async def sdram_traffic_test(dut):
     assert int(m.reads.value) + int(m.writes.value) == 8 * p.ops, "the model saw %d words for %d blocks" % (
         int(m.reads.value) + int(m.writes.value), p.ops)
     assert p.turnarounds >= 20, "only %d writes followed reads in flight" % p.turnarounds
+    assert reinits >= 14 + 5, "only %d reinits" % reinits
     gap = float(m.max_ref_gap.value)
     assert gap <= 7812.5, "longest time between refreshes %.0f ns" % gap
-    dut._log.info("%d blocks, %d writes behind reads in flight, %d refreshes, longest gap %.0f ns",
-                  p.ops, p.turnarounds, int(m.refreshes.value), gap)
+    dut._log.info("%d blocks, %d writes behind reads in flight, %d reinits, %d refreshes, longest gap %.0f ns",
+                  p.ops, p.turnarounds, reinits, int(m.refreshes.value), gap)

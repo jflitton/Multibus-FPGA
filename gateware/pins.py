@@ -29,6 +29,8 @@ def carrier(r):
 def module(r):
     if r['group'] == 'SDRAM':
         return 'IO_TYPE=LVCMOS33 SLEWRATE=FAST'  # 100 MHz, as Muse Lab's demo and LiteX set them
+    if r['signal'] == 'UART_RX':
+        return 'IO_TYPE=LVCMOS33 PULLMODE=UP'    # idle high while the iCELink's USART isn't driving it
     return 'IO_TYPE=LVCMOS33'
 
 

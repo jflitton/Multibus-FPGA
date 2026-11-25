@@ -26,8 +26,10 @@ exactly what's built. Bitstreams load by drag-and-drop onto the iCELink drive (C
 ### Clock
 
 The module's 25 MHz oscillator (P6) feeds one of the LFE5U-25F's two PLLs, its VCO at 600 MHz: **100 MHz for
-everything**, and a second 100 MHz output, 270° later, that clocks the SDRAM through an output DDR register (SDRAM,
-below, has why 270°). Timestamps count system clocks, 10 ns each. BCLK/ is a clock only for the arbitration sampler; everywhere else BCLK/ and CCLK/ are sampled like any
+everything**, and a second 100 MHz output, 262.5° later, that clocks the SDRAM through an output DDR register (SDRAM,
+below, has why 262.5°). That phase is one number, `SDRAM_PHASE` in `analyzer_top.v`, in steps of 7.5° (35), and the
+host can move it later a step at a time while the card runs (the PLL's dynamic phase shift, FPGA-TN-02200 §18.4.1:
+1/8 of a VCO cycle a step, only ever later, which Lattice says is glitch-free; 48 steps make a turn). Timestamps count system clocks, 10 ns each. BCLK/ is a clock only for the arbitration sampler; everywhere else BCLK/ and CCLK/ are sampled like any
 other line.
 
 ### Pins and safe state (B16, B18)
@@ -53,8 +55,11 @@ the 24-bit adapter (the NRM fits none).
 
 Every bus input passes a two-flop synchroniser at 100 MHz, all in the same stages, so lines that change together are
 seen together. BCLK/, BUSY/, CBRQ/ and BPRN/ are sampled on both clock edges by the input DDR registers in their I/O
-cells, every 5 ns, for the arbitration timing (R1.3). A control line's new level counts once it holds for 20 ns. A
-change that doesn't hold is a glitch: dropped, and counted (slow edges through the LVTH thresholds). INT0–7/ come in through the '165, one frame
+cells, every 5 ns, for the arbitration timing (R1.3). A control line's new level counts once two samples in a row have
+it (three of the 5 ns samples): anything held 20 ns counts, as it must, since XACK/ can be low for no longer (tCMPH,
+with tXAH 0), and anything under 10 ns doesn't. A change that doesn't hold is a glitch: dropped, and counted (slow
+edges through the LVTH thresholds). The address and data are delayed to match, so they line up with the commands to
+the sample. INT0–7/ come in through the '165, one frame
 every 0.9 µs (8 clocks at 10 MHz and the strobe), and count after 2 frames.
 
 ### Arbitration sampler (B10)
@@ -94,20 +99,45 @@ entries are the reference for the I/O registers, the read latency and the timing
   setting for this module, the hold margin is the FPGA's clock-to-output less 2.9 ns, and the data sheet gives only
   that time's maximum, 4.1 ns. At 270° the hold margin is the clock-to-output less 0.4 ns and the setup margin at
   least 1.75 ns, while the commands keep 1.5 ns over the SDRAM's 1 ns hold. The bench runs both: 180° fails at the
-  fast and typical corners, 270° passes at all three. Bring-up measures the real window (`memtest --sweep`).
-- **Test:** `memtest.v`, at power-up and on the host's command. First the address lines one at a time: block 0 and
-  each block 2^k, each with its own data, so a line stuck, open or shorted reads back wrong, and so does a column
-  count the part doesn't have. Then every block written from a pseudo-random sequence and read back, twice, the
-  second time inverted. It reports the blocks wrong, the data lines wrong in them and the first one's address. 0.7 s
-  for 32 MB.
+  fast and typical corners, 270° passes at all three. The bench's sweep finds the test passing from 255° to 352.5°
+  at the fast corner, 187.5° to 352.5° at the typical and 142.5° to 330° at the slow: 270° is 15° inside the fast
+  edge, whose ECP5 clock-to-output (1.0 ns) is a guess, Lattice giving no minimum. On the module (2026-11-25, bench,
+  room temperature, `memtest --sweep`) the test passes from 165° to 0°, 27 steps, wider at both ends than the
+  typical corner's run. The build uses its middle, **262.5°** (`SDRAM_PHASE` 35), 97.5° (2.7 ns) from either edge;
+  in the bench that is one step inside the fast corner's guessed edge, and it passes at all three corners.
+- **Reinit:** the power-up sequence again without its 200 µs wait (precharge all, eight refreshes, the mode
+  register), once the block being issued, the reads coming back, tRAS and write recovery are done. A memory test from
+  the host starts with it, so an SDRAM that took a garbled command while its clock was at a bad phase starts clean.
+- **Test:** `memtest.v`, at power-up and on the host's command (after a reinit, over as many blocks as the host
+  asks). First the address lines one at a time: block 0 and each block 2^k, each with its own data, so a line stuck,
+  open or shorted reads back wrong, and so does a column count the part doesn't have. Then every block written from a
+  pseudo-random sequence and read back, twice, the second time inverted. It reports the blocks wrong, the data lines
+  wrong in them and the first one's address. 0.7 s for 32 MB.
 
 ### Host link
 
-The iCELink's USB serial port: USART1 of its APM32F103 (PA9, PA10) to FPGA balls A9 (in) and B9 (out), as Muse Lab's
-UART demo and LiteX use them. 8N1 at **1 Mbaud**: 100 system clocks a bit, and an exact divider of the APM32's 72 MHz.
-Muse Lab's demo runs at 9600 and LiteX at 115200; the iCELink firmware is closed and states no limit, so bring-up
-confirms the rate. There's no flow control, so the host asks for everything in blocks and every reply carries its
-length and a CRC-32; a bad block is asked for again. Commands are one byte with fixed-size arguments.
+The iCELink's USB serial port: USART1 of its APM32F103 (PA9, PA10) to FPGA balls A9 (in, pulled up) and B9 (out), as
+Muse Lab's UART demo and LiteX use them. 8N1 at **1 Mbaud**: 100 system clocks a bit, and an exact divider of the
+APM32's 72 MHz. Muse Lab's demo runs at 9600 and LiteX at 115200; the iCELink firmware is closed and states no limit,
+so bring-up confirmed the rate (2026-11-25): 450 replies, 1.8 MB, with no retries. `uart.v` takes a start bit once it's still low half a bit on, each bit at its middle
+(the bench passes it at ±3 %), and drops a byte whose stop bit is low.
+
+There's no flow control, so the host asks for everything in blocks of at most 4 KB, one at a time, and waits for each
+reply (`link.v`):
+
+- **Command:** one byte, its arguments (a fixed number of bytes for each, little-endian), and the CRC-32 of both
+  (zlib's). Commands carry a CRC too, so a garbled ARM can't change what the trace keeps, and noise from the iCELink
+  while it boots can't act.
+- **Reply:** the command byte, a status byte, the payload's length (2 bytes), the payload, and the CRC-32 of all of
+  those. Status 0 is done; 1 (the command's CRC was wrong) and 2 (unknown command) mean it was garbled, and the host
+  sends it again; 3 (the memory test has the SDRAM) and 4 (count too large) are refusals.
+- **Snapshot:** a reply is gathered in a 4 KB block RAM before any of it goes out, so a statistics readout's words are
+  read on consecutive clocks, and a 48-bit count's two halves or BCLK/'s total and its low part can't tear.
+- **Resync:** a command that stops for 64 byte times (0.64 ms) is dropped with no reply. An unknown command byte is
+  answered once the line has been quiet that long, so the bytes after it aren't taken for commands. Bytes arriving
+  while a command runs or its reply goes out are dropped. The host, on any bad or missing reply, waits for 20 ms of
+  quiet and asks again; a command that changes something (the phase step, the memory test) is checked against the
+  status first, so a lost reply doesn't make it happen twice.
 
 ## Analyzer (R1)
 
@@ -119,10 +149,12 @@ Three things run at once: a trace of bus cycles and events into SDRAM, statistic
 
 ### Bus cycles (R1.1)
 
-A cycle is one command, MRDC/, MWTC/, IORC/, IOWC/ or INTA/, from its start to its end. Everything is latched at the
-last sample with the command still active: the address and BHEN/ are held 50 ns after it (tAH), write data 50 ns
-(tDHW), and read data from XACK/ until the command ends (tDXL, tDHR). LOCK/, INH1/ and INH2/ count if seen at any
-time during the command. One record is 16 bytes:
+A cycle is one command, MRDC/, MWTC/, IORC/, IOWC/ or INTA/, from its start to its end. The address, BHEN/ and write
+data are latched at the last sample with the command still active: they're held 50 ns after it (tAH, tDHW). Read data
+is latched at the sample after the first with XACK/ low, or the last if the command ends first: the spec lets it
+appear as late as XACK/ and go as soon as the command ends, at least 20 ns later (tDXL, tCMPH, tDHR), and that sample
+is the furthest from both ends that can be known when it's taken. LOCK/, INH1/ and INH2/ count if seen at any time
+during the command. One record is 16 bytes (the bit positions are in `cycles.v`, `events.v` and `capture.v`):
 
 | Field | Bits | |
 |---|---|---|
@@ -137,9 +169,13 @@ time during the command. One record is 16 bytes:
 | XACK/ release | 8 | command end to XACK/ seen high: tXAH plus the line's rise through 510 Ω |
 | flags | 3 | no XACK/; the address or write data changed during the command |
 
+A record waits for XACK/'s release, up to 2.55 µs or the next command, so records are in the order cycles end.
+
 **Events** are records too: one whenever BUSY/, CBRQ/, BPRN/, INIT/, LOCK/, INH1/, INH2/ or an INT line changes, with
-all their levels, whether the card itself is holding INIT/, and the time since BCLK/'s last falling edge.
-**Markers** note a time wrap, the trigger, and records lost. The host tool sorts everything by time.
+all their levels, which changed, whether the card itself is holding INIT/, and the time since BCLK/'s last falling
+edge in 5 ns samples (to the earliest first sample among the lines that changed). **Markers** note the start, a time
+wrap, the trigger, and records lost (how many, from when); each carries the number of wraps so far. Markers are never
+lost: they wait for room in the FIFO. The host tool sorts everything by time.
 
 ### Trigger, filter, buffer (R1.4)
 
@@ -149,10 +185,13 @@ The spec's fastest bus, a cycle every 200 ns (tCMD + tCSEP), is 80 MB/s against 
 0.4 s, and real traffic is slower.
 
 - **Filter:** up to four windows, each a set of commands and an address range; a cycle is kept if any window matches.
-  Events on or off. By default, everything.
-- **Trigger:** a window plus a data value and mask; INIT/ released; or at once. Once armed, records go into the ring.
-  After the trigger it keeps a set number more, then stops. "At once" with the whole ring records until full. Arm with
-  "INIT/ released", press RESET, and a boot is traced from its first cycle.
+  Events on or off. By default, everything. The statistics see every cycle either way.
+- **Trigger:** a window plus a data value and mask (on the data lines as recorded); INIT/ released; or at once. Once
+  armed, records go into the ring. From the trigger on it keeps a set number more, counting the cycle that triggered
+  it (always kept) or INIT/'s release event, then stops. "At once" with the whole ring records until full. Arm with
+  "INIT/ released", press RESET, and a boot is traced from its first cycle. At power-up, once the memory test passes,
+  it arms "at once" with the whole ring; after that, only the host arms it. ARM stops a trace that's running and
+  waits for it to drain first. `filter.v` has the 48 bytes ARM sends.
 
 ### Statistics (R1.3)
 
@@ -160,8 +199,8 @@ Always running, cleared only by the host. One readout answers O1–O3.
 
 | What | How |
 |---|---|
-| BCLK/, CCLK/ frequency and duty (O1, B15, R4.3) | 100 MHz clocks over 2²⁰ periods, and the high samples over the same; the shortest and longest single period (ringing shows as a short one) |
-| who drives INIT/ (O1) | each assertion's width, and whether the card was holding it |
+| BCLK/, CCLK/ frequency and duty (O1, B15, R4.3) | 5 ns samples over 2²⁰ periods (CCLK/'s 10 ns apart), and the low ones over the same; the shortest and longest single period (ringing shows as a short one) |
+| who drives INIT/ (O1) | assertions, and how many the card was holding; the last one's width, the shortest and the longest |
 | serial or parallel priority (O2) | the time BPRN/ spends low (a serial chain leaves it mostly low, a parallel module high), and its edges |
 | LOCK/, INH1/, INH2/, INTA/ in use (O3) | counts |
 | bus use | the time BUSY/ is low; BUSY/ and CBRQ/ edges |
@@ -172,20 +211,32 @@ Always running, cleared only by the host. One readout answers O1–O3.
 | glitches (B19) | per line |
 | records lost | |
 
+Counts, times and extremes are registers; the host reads them as words (`stats.v` has the map). The histograms are
+36-bit counts in a block RAM each, XACK/ and the three lines apart: each takes a count every 30 ns with one more
+waiting, faster than the spec lets any of these lines change, and counts what it misses.
+
 ### Host tool
 
-`gateware/analyzer/analyzer.py` (Python, pyserial, in the repo's `.venv`):
+`gateware/analyzer/analyzer.py` (Python, pyserial, in the repo's `.venv`). Its port is `--port`, `$ANALYZER_PORT`, or
+the only USB modem port there is. The protocol functions in it are the ones the bench runs against the RTL.
 
-- `status`;
-- `stats`: the table above, with the answers spelt out;
-- `arm`: filter, trigger, how many records after it;
-- `read`: the trace to a file;
-- `list`: a text listing (time, command, address, data, BHEN/, XACK/ delay, and the events between cycles);
-- `memtest`: runs `memtest.v` and shows its result; `--sweep` first steps the SDRAM clock's phase through a whole
-  period (the PLL's dynamic phase shift, 7.5° a step) and shows where the test passes, for the build to take the
-  middle.
+- `status`: the trace's state and records, the filter and trigger, the memory test's last result, the SDRAM clock's
+  phase;
+- `stats`: the table above, with the answers to O1–O3 spelt out; `clear` zeroes it;
+- `arm`: up to four windows (`--window mr,mw:C0000-FFFFF`), `--no-events`, the trigger (`--trigger at-once`, `init`,
+  or a window with data, `iw:30=5A/FF`) and `--post`, how many records from the trigger on (by default the whole
+  ring); `stop`;
+- `read FILE`: stops a running trace (so the file ends where the ring does) and reads it, oldest first, 16 bytes a
+  record, 256 to a request: 6,200 records a second on the module, so a full 32 MB ring takes 5¾ minutes;
+- `list FILE`: a text listing in time order, times from the trigger (time, command, address, BHEN/, data, XACK/ delay,
+  width and release, and the events and markers between cycles). Each record's wraps of the 32-bit time come from the
+  markers' counts;
+- `memtest`: runs `memtest.v` over the whole part and shows its result; `--sweep` runs it at each of the 48 phases of
+  the SDRAM's clock, a turn of 7.5° steps, shows where it passes, moves to the middle of the longest run of passes,
+  tests there, and prints the `SDRAM_PHASE` to build in. About a second a phase. The trace is left idle.
 
-The RGB LED is blue during the memory test at power-up, red if it failed, then shows running, armed and stopped.
+The RGB LED is blue during a memory test, red if the last one failed; then yellow while armed, green while
+recording after the trigger, cyan once stopped; dark while idle after a test the host ran.
 
 ## Verification
 
@@ -202,28 +253,48 @@ models and spec checkers come from the card's earlier microcontroller design.
 - **Module:** `is42s16.v`, the SDRAM with ISSI's timing: every command checked against the ones before it, every
   input's setup and hold at the edge that takes it, the power-up sequence and the refresh interval, and read data
   driven only within its window, X outside. The ECP5's I/O registers with its clock-to-output, setup and hold (X on a
-  miss); the PLL and the input DDR registers; the host tool's protocol code on the serial pins.
+  miss); the PLL, with its dynamic phase steps, and the input DDR registers; the host tool's protocol code
+  (`analyzer.py`'s) on the serial pins, at 25 Mbaud to keep the bench quick (`tb_uart.v` runs `uart.v` at 1 Mbaud,
+  with the host 3 % slow and fast, noise and a low stop bit).
+- **Statistics:** read through `stats.v`'s port and checked against what the bench made (BCLK/ and CCLK/ periods and
+  duty, time each line was low, INIT/) and what the trace holds (every count, extreme, sum and histogram bin); the
+  clocks are measured over 2¹⁰ periods there.
 - **SDRAM alone** (`tb_sdram.v`): random traffic through `sdram.v`: runs in a row either way, writes behind reads
   still coming back, a read straight after a write to the same block, row and bank changes, refreshes while idle,
-  mid-run and at each clock around a row opening; every read checked against what was written.
+  mid-run and at each clock around a row opening, reinits straight after blocks; every read checked against what was
+  written.
 - **Checks:**
-  - every cycle the masters ran is in the trace, every field right and times within a sample;
-  - the statistics match what the bench made: BCLK/ period and duty, priority, edge histograms;
+  - every cycle the masters ran is in the trace, every field right and times within a sample; every edge of the
+    event lines is an event, with BUSY/, CBRQ/ and BPRN/'s place after BCLK/ to a sample; cycles that break the rules
+    (two commands, the address or data moving, the address settling 4 ns before the command and changing 4 ns after
+    it) recorded as they should be, and glitches not at all;
+  - the statistics match what the bench made and the trace: BCLK/ and CCLK/ period and duty, time low, cycle counts
+    and XACK/ times, edge histograms, glitches;
   - the card never drives anything (every enable off, MASTER and DAT_DIR low, REQ low, BREQ_N high);
   - power-up order: the '595 cleared before BUF_OE_N goes low, INIT_EN released last;
   - the SDRAM: the memory test passes, no command or input out of time, its data lines never driven from both ends;
-  - a lost-records marker when the FIFO is forced full.
+  - a lost-records marker when the FIFO is forced full;
+  - the host link: the status; the statistics word for word against `stats.v`'s port (registers, both kinds of
+    histogram, a whole 4 KB reply); the trace word for word against what went to the SDRAM, also from past the ring's
+    end; a wrong CRC, an unknown command and a command cut short; counts too large; clear;
+  - ARM: filter windows and a data trigger, then INIT/ released, each time exactly the matching records and the set
+    number from the trigger on; STOP; the LED's colours;
+  - the memory test from the host (the trace forgotten, the SDRAM's rules kept, commands that need the SDRAM refused
+    meanwhile), and the sweep: at each of the 48 phases, the passes one run that includes the built phase, the clock back where
+    it started, and the test passing there again with no timing missed.
 
 ### Timing (V2)
 
-nextpnr: the 100 MHz domain closes at −6; BCLK/, BUSY/, CBRQ/ and BPRN/ land in their input DDR registers, and
-the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O cells. For
+nextpnr: the 100 MHz domain closes at −6 (108–120 MHz over five seeds with the host link, 2026-11-25); BCLK/, BUSY/,
+CBRQ/ and BPRN/ land in their input DDR registers, and the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O
+cells. For
 the roles, the three arbitration registers sit in their I/O cells with the zero-hold delay and the inverted clock.
 
 ### Bring-up (V3, V5)
 
 1. **Module alone, on USB:** the LED goes blue for the memory test, then green; identify; `memtest --sweep`, which
-   measures the SDRAM clock's phase window; and the readout rate, which settles the baud rate.
+   measures the SDRAM clock's phase window; and the readout rate, which settles the baud rate. Done 2026-11-25:
+   1 Mbaud holds, the window is 165°–0°, 6,200 records a second.
 2. **Carrier on the bench, 5 V, no backplane** (V3, with a scope): nothing driven; BPRO/ follows BPRN/ driven by hand;
    INIT/ held until the FPGA releases it.
 3. **In the NRM** (V5): statistics first (O1–O3, the edges after BCLK/), then traces: a boot from RESET, and the real

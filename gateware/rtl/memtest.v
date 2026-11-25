@@ -3,8 +3,9 @@
 //  1. The address lines one at a time: block 0 and each block 2^k, each with its own data, written and then read
 //     back. A line stuck, open or shorted to another makes two of them the same block, and one reads back wrong.
 //     So does a COLS setting the part doesn't have: its top column line is one of them.
-//  2. Every block up to BLOCKS written from a pseudo-random sequence and read back; then again with the data
-//     inverted, so every bit of every word holds a 0 and a 1.
+//  2. The first `blocks` blocks (0, or more than there are: all of them), taken at `start`, written from a
+//     pseudo-random sequence and read back; then again with the data inverted, so every bit of every word holds a
+//     0 and a 1.
 //
 // `bad` counts the blocks that read back wrong, `bad_bits` the data lines wrong in any of them, `first_bad` the first
 // one's address. At 100 MHz the whole of a 32 MB part takes about 0.7 s.
@@ -12,12 +13,12 @@
 `default_nettype none
 
 module memtest #(
-    parameter integer AW     = 21,
-    parameter integer BLOCKS = 0      // blocks in step 2; 0 = all 2^AW
+    parameter integer AW = 21
 ) (
     input  wire          clk,
     input  wire          rst,
     input  wire          start,
+    input  wire [31:0]   blocks,
     output reg           busy = 1'b0,
     output reg           done = 1'b0,      // finished once since reset
     output reg  [15:0]   bad = 16'd0,      // stops at 65535
@@ -32,7 +33,7 @@ module memtest #(
     input  wire          rd_valid,
     input  wire [127:0]  rd_data
 );
-    localparam [AW:0] NFILL = (BLOCKS == 0) ? {1'b1, {AW{1'b0}}} : BLOCKS;
+    localparam [AW:0] ALL = {1'b1, {AW{1'b0}}};
     localparam [AW:0] NWALK = AW + 1;
     localparam [31:0] SEED = 32'h0000_0001, TAPS = 32'h8020_0003;  // x^32 + x^22 + x^2 + x + 1
 
@@ -42,6 +43,8 @@ module memtest #(
     reg [AW:0] ia = 0, ra = 0;  // blocks asked for, blocks read back
     reg [AW-1:0] wa = 0, wra = 0;  // step 1's address, asking and reading back
     reg [31:0] ls = SEED, le = SEED;  // step 2's sequence, asking and checking
+    reg [AW:0] nfill = ALL;
+    reg [AW:0] ask = 0, back = 0;  // this step's blocks still to ask for, still to come back
 
     function [31:0] step(input [31:0] s);
         step = {1'b0, s[31:1]} ^ (s[0] ? TAPS : 32'd0);
@@ -58,8 +61,7 @@ module memtest #(
     endfunction
 
     wire walk = ph == P_WALK_W || ph == P_WALK_R;
-    wire [AW:0] count = walk ? NWALK : NFILL;
-    assign req_valid = busy && ia != count;
+    assign req_valid = busy && ask != 0;
     assign req_we    = ph == P_WALK_W || ph == P_FILL_W;
     assign req_addr  = walk ? wa : ia[AW-1:0];
     assign req_wdata = walk ? walk_data(ia) : fill_data(ls, inv);
@@ -70,19 +72,21 @@ module memtest #(
     reg [127:0]  diff = 128'd0;
     reg [15:0]   diff_bits = 16'd0;
     reg [AW-1:0] c1_addr = 0, c2_addr = 0;
+    reg          fin = 1'b0;    // the step ended last clock
+    integer      k;
 
     always @(posedge clk) begin
-        if (rst) begin
-            busy <= 1'b0;
-            done <= 1'b0;
-        end else if (start && !busy) begin
+        if (start && !busy) begin
             busy <= 1'b1;
-            c1 <= 1'b0; c2 <= 1'b0;
+            c1 <= 1'b0; c2 <= 1'b0; fin <= 1'b0;
             bad <= 16'd0; bad_bits <= 16'd0; first_bad <= 0;
             ph <= P_WALK_W; inv <= 1'b0;
             ia <= 0; ra <= 0; wa <= 0; wra <= 0; ls <= SEED; le <= SEED;
+            ask <= NWALK; back <= NWALK;
+            nfill <= (blocks == 32'd0 || blocks > ALL) ? ALL : blocks[AW:0];
         end else if (busy) begin
             if (req_valid && req_ready) begin
+                ask <= ask - 1'b1;
                 ia <= ia + 1'b1;
                 wa <= (ia == 0) ? 1 : wa << 1;
                 ls <= step(ls);
@@ -100,17 +104,26 @@ module memtest #(
                 end else begin
                     if (bad == 16'd0) first_bad <= c2_addr;
                     if (bad != 16'hFFFF) bad <= bad + 16'd1;
-                    bad_bits <= bad_bits | diff_bits;
+                    for (k = 0; k < 16; k = k + 1)
+                        if (!diff_bits[k]) begin
+                            // likewise: a line read as X is wrong, and bad_bits stays 0s and 1s for the host
+                        end else
+                            bad_bits[k] <= 1'b1;
                 end
             end
             if (rd_valid) begin
+                back <= back - 1'b1;
                 ra <= ra + 1'b1;
                 wra <= (ra == 0) ? 1 : wra << 1;
                 le <= step(le);
             end
-            // A write step ends once all are asked for (the controller keeps order); a read step once all are back
-            if ((req_we && ia == count) || (!req_we && ra == count && !c1 && !c2)) begin
+            // A write step ends once all are asked for (the controller keeps order); a read step once all are back.
+            // Seen a clock late, for timing.
+            fin <= !fin && ((req_we && ask == 0) || (!req_we && back == 0 && !c1 && !c2));
+            if (fin) begin
                 ia <= 0; ra <= 0; wa <= 0; wra <= 0; ls <= SEED; le <= SEED;
+                ask <= (ph == P_WALK_W) ? NWALK : nfill;
+                back <= (ph == P_WALK_W) ? NWALK : nfill;
                 case (ph)
                     P_WALK_W: ph <= P_WALK_R;
                     P_WALK_R: ph <= P_FILL_W;
@@ -124,6 +137,10 @@ module memtest #(
                               end
                 endcase
             end
+        end
+        if (rst) begin  // only these, so the reset's wide net isn't in front of every register's enable
+            busy <= 1'b0;
+            done <= 1'b0;
         end
     end
 endmodule
