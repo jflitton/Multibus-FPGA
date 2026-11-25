@@ -5,7 +5,8 @@ Multibus boards via custom bitstreams.  Every P1 signal reaches the FPGA, while 
 optional expansion boards.
 
 **Status: hardware Rev A.** The schematic and PCB are complete: routed, ERC and DRC clean, with fabrication files in
-[`hardware/fab/`](hardware/fab/). The board is untested and no gateware exists.
+[`hardware/fab/`](hardware/fab/). The board is untested. The analyzer gateware is in progress and runs only in
+simulation so far.
 
 ## The design
 
@@ -44,11 +45,13 @@ requirement ID.
 | [`docs/multibus.md`](docs/multibus.md) | the bus as the specs define it: P1 and P2 pins, drivers and terminations, timing, mechanical |
 | [`docs/roles.md`](docs/roles.md) | the boards it stands in for, and the bus analyzer |
 | [`docs/references.md`](docs/references.md) | sources: specs, manuals, firmware, data sheets |
+| [`docs/gateware.md`](docs/gateware.md) | what runs in the FPGA: clocks, bus sampling, SDRAM, the analyzer's capture and host link, the bench |
 | [`hardware/`](hardware/) | KiCad 10 project: one flat schematic sheet, the 4-layer PCB, the FPGA pin map ([`fpga-pins.csv`](hardware/fpga-pins.csv)) |
 | [`hardware/fab/`](hardware/fab/) | Rev A Gerbers and drill files, and the JLCPCB BOM and placement for J4 |
 | [`hardware/lib/`](hardware/lib/README.md) | symbols and footprints, each checked against its data sheet or drawing |
 | [`hardware/layout/`](hardware/layout/README.md) | the scripts that built the board outline, placement and pin assignment |
 | [`hardware/fpga-check/`](hardware/fpga-check/) | re-checks the pin map with the FPGA tools |
+| [`gateware/`](gateware/) | Verilog, the build script, and the cocotb bench that runs it against the carrier's netlist |
 
 Facts in the docs are tagged with where they came from: **[796]** the IEEE 796 spec (Intel Multibus Handbook
 210883-001, 1983); **[-04]** Intel's earlier Multibus Specification 9800683-04 (1982); **[spec]** both; **[HRM]**

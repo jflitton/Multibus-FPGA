@@ -14,3 +14,7 @@ __pycache__/
 venv/
 
 .DS_Store
+
+# Gateware build and simulation output
+gateware/build/
+gateware/sim/sim_build/

@@ -1,0 +1,75 @@
+"""Build the bench at each timing corner and run the cocotb tests (docs/gateware.md, Bench).
+
+    PATH=<oss-cad-suite>/bin:$PATH .venv/bin/pytest gateware/sim            # all corners
+    ... pytest gateware/sim -k min                                         # one corner
+    ... pytest gateware/sim -k inputs                                      # one test
+    SIM_WAVES=1 ...        # record sim_build/<top>/<corner>/<test>/<top>.fst for GTKWave or Surfer
+
+Also checks that carrier.v still matches the schematic, when kicad-cli is installed.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+GATEWARE = HERE.parent
+CORNERS = {"min": 0, "typ": 1, "max": 2}
+RTL = sorted((GATEWARE / "rtl").glob("*.v"))
+BENCHES = {  # top level: (sources, cocotb module)
+    "tb_card": (RTL + sorted((GATEWARE / "analyzer").glob("*.v")) +
+                [HERE / f for f in ("ecp5.v", "parts.v", "is42s16.v", "carrier.v", "tb_card.v")], "bench_card"),
+    "tb_sdram": (RTL + [HERE / f for f in ("ecp5.v", "is42s16.v", "tb_sdram.v")], "bench_sdram"),
+}
+sys.path.insert(0, str(HERE))
+
+
+CARD_TESTS = ["power_up_test", "inputs_test", "init_from_bus_test", "sdram_test"]  # bench_card.py's
+_runners: dict = {}
+
+
+def run(top: str, test: str, corner: str) -> None:
+    """One cocotb test in its own simulation: the simulator doesn't reset between tests, and each starts cold."""
+    from cocotb_tools.check_results import get_results
+    from cocotb_tools.runner import get_runner
+
+    sources, module = BENCHES[top]
+    build = HERE / "sim_build" / top / corner
+    waves = bool(os.environ.get("SIM_WAVES"))
+    if (top, corner) not in _runners:
+        runner = get_runner("icarus")
+        runner.build(sources=sources, hdl_toplevel=top, defines={"CORNER": CORNERS[corner]},
+                     build_dir=build, timescale=("1ns", "1ps"), waves=waves, always=True)
+        _runners[(top, corner)] = runner
+    runner = _runners[(top, corner)]
+    test_dir = build / test
+    test_dir.mkdir(parents=True, exist_ok=True)
+    results = runner.test(hdl_toplevel=top, test_module=module, testcase=test, build_dir=build,
+                          test_dir=test_dir, waves=waves)
+    total, failed = get_results(results)
+    assert total == 1 and failed == 0, "%s failed at the %s corner; see %s" % (test, corner, test_dir)
+
+
+@pytest.mark.parametrize("test", CARD_TESTS)
+@pytest.mark.parametrize("corner", list(CORNERS))
+def test_card(corner: str, test: str) -> None:
+    run("tb_card", test, corner)
+
+
+@pytest.mark.parametrize("corner", list(CORNERS))
+def test_sdram_traffic(corner: str) -> None:
+    run("tb_sdram", "sdram_traffic_test", corner)
+
+
+def test_carrier_matches_schematic() -> None:
+    if not (os.environ.get("KICAD_CLI") or shutil.which("kicad-cli") or
+            Path("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli").exists()):
+        pytest.skip("kicad-cli not installed")
+    r = subprocess.run([sys.executable, str(HERE / "gen_carrier.py"), "--check"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr

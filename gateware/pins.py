@@ -1,0 +1,42 @@
+# Write the constraint file (LPF) for a gateware build from the two pin lists:
+#   ../hardware/fpga-pins.csv  the carrier's 106 pins (the PCB's pin map)
+#   module-pins.csv            the module's own: 25 MHz clock, RGB LED, iCELink serial, SDRAM
+# Names ending in a number become vector bits where the top level declares a vector (A0 -> A[0]).
+#   python3 pins.py ../hardware/fpga-pins.csv module-pins.csv > pins.lpf
+import csv, re, sys
+
+VECTORS = ('A', 'D', 'EXP', 'SDRAM_A', 'SDRAM_DQ', 'SDRAM_BA', 'SDRAM_DQM')
+OUT = 'IO_TYPE=LVCMOS33 SLEWRATE=SLOW DRIVE=4'  # carrier outputs: low drive, slow edges (carrier.md, B19)
+IN = 'IO_TYPE=LVCMOS33 PULLMODE=NONE'           # inputs a carrier part drives: no pull (the ECP5's default is DOWN)
+
+
+def port(name):
+    m = re.fullmatch(r'(.*?)(\d+)', name)
+    return '%s[%s]' % m.groups() if m and m.group(1) in VECTORS else name
+
+
+def carrier(r):
+    """IOBUF settings for a carrier pin, by its group in fpga-pins.csv."""
+    if r['group'] in ('RX',) or r['signal'] == 'SR_DIN':
+        return IN
+    if r['group'] in ('XA', 'XB', 'XD'):  # bus transceivers: inputs, or outputs when a role drives the bus
+        return OUT + ' PULLMODE=NONE'
+    if r['group'] == 'EXP':  # A20-A23 read 0 with no 24-bit adapter (active low); spare pins don't float
+        return OUT + (' PULLMODE=UP' if r['signal'] in ('A20', 'A21', 'A22', 'A23') else ' PULLMODE=DOWN')
+    return OUT  # CTL, Q, and the shift register's clock, strobe and data
+
+
+def module(r):
+    if r['group'] == 'SDRAM':
+        return 'IO_TYPE=LVCMOS33 SLEWRATE=FAST'  # 100 MHz, as Muse Lab's demo and LiteX set them
+    return 'IO_TYPE=LVCMOS33'
+
+
+lines = []
+for path, attrs in ((sys.argv[1], carrier), (sys.argv[2], module)):
+    for r in csv.DictReader(open(path)):
+        p = port(r['signal'])
+        lines.append('LOCATE COMP "%s" SITE "%s";' % (p, r['ball']))
+        lines.append('IOBUF PORT "%s" %s;' % (p, attrs(r)))
+lines.append('FREQUENCY PORT "CLK25" 25 MHZ;')
+print('\n'.join(lines))
