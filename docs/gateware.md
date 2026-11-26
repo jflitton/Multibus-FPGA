@@ -19,7 +19,9 @@ exactly what's built. Bitstreams load by drag-and-drop onto the iCELink drive (C
 | `gateware/rtl/` | the shared modules below |
 | `gateware/analyzer/` | the analyzer's top level, capture, statistics and host link; `analyzer.py`, the host tool |
 | `gateware/sim/` | the cocotb bench (V1) |
-| `gateware/module-pins.csv` | the module's own pins: 25 MHz clock, RGB LED, iCELink serial, SDRAM (from Muse Lab's v1.3 schematic and demo constraints, which match LiteX's platform file for the module) |
+| `gateware/module-pins.csv` | the module's own pins: 25 MHz clock, RGB LED, iCELink serial, SDRAM (from Muse Lab's v1.3 schematic and demo constraints, which match LiteX's platform file for the module); microSD (from LiteX's platform file; none of its six balls is a carrier pin, and a card answers on CLK, CMD, DAT0 and DAT3: `sdtest`) |
+| `gateware/stub_215/`, `gateware/stub_mem/` | build checks of the 215's and the CSU's pin use (Verification, Role stubs) |
+| `gateware/sdtest/` | the microSD's pins on the module: a card's reset command (CMD0) in SPI mode every half second, its answer on the LED and the serial port (Bring-up) |
 | `gateware/pins.py` | writes the constraint file from both CSVs, so a pin swap in `fpga-pins.csv` reaches every build |
 | `gateware/build.sh` | synthesis, place and route, timing report, bitstream, for one top level |
 
@@ -29,13 +31,14 @@ The module's 25 MHz oscillator (P6) feeds one of the LFE5U-25F's two PLLs, its V
 everything**, and a second 100 MHz output, 262.5° later, that clocks the SDRAM through an output DDR register (SDRAM,
 below, has why 262.5°). That phase is one number, `SDRAM_PHASE` in `analyzer_top.v`, in steps of 7.5° (35), and the
 host can move it later a step at a time while the card runs (the PLL's dynamic phase shift, FPGA-TN-02200 §18.4.1:
-1/8 of a VCO cycle a step, only ever later, which Lattice says is glitch-free; 48 steps make a turn). Timestamps count system clocks, 10 ns each. BCLK/ is a clock only for the arbitration sampler; everywhere else BCLK/ and CCLK/ are sampled like any
+1/8 of a VCO cycle a step, only ever later, which Lattice says is glitch-free; 48 steps make a turn). Timestamps count system clocks, 10 ns each. BCLK/ is a clock only for a master's arbitration sampler and arbiter; everywhere else BCLK/ and CCLK/ are sampled like any
 other line.
 
 ### Pins and safe state (B16, B18)
 
-`card_io.v` holds every carrier pin and turns the bus's active-low levels into active-high signals, in this one
-place. Its outputs are LVCMOS33, slow slew, 4 mA, as `hardware/fpga-check` builds them: the heaviest load is a 1 kΩ
+`card_io.v` takes every bus line the FPGA receives and turns the bus's active-low levels into active-high signals,
+in this one place, and brings the card up. The bus drivers are each top level's: the analyzer ties them off, a role
+drives them. The carrier outputs are LVCMOS33, slow slew, 4 mA, as `hardware/fpga-check` builds them: the heaviest load is a 1 kΩ
 pull-up (3.3 mA, within the 0.4 V V_OL the ECP5 guarantees at 4 mA). Inputs from the buffers have no pull (the
 ECP5's default is a weak pull-down), also as `fpga-check` builds them. The module's SDRAM pins are fast slew, as Muse
 Lab's demo and LiteX set them: they run at 100 MHz. The control outputs leave
@@ -69,7 +72,9 @@ delay (`DELAYG`, `SCLK_ZEROHOLD`): what an 8289 does inside. Written as a fallin
 `syn_useioff`, nextpnr puts it in the I/O cell with the clock inverted there and BCLK/ on its dedicated route, with no
 logic in the clock path (checked 2026-11-25; an inverter written outside the register puts a LUT in the clock path).
 A pin with this register feeds nothing else: nextpnr can't also route it, delayed or not, to the fabric. So the
-roles have it, and the analyzer, which needs these lines at 5 ns, doesn't.
+roles have it, and the analyzer, which needs these lines at 5 ns, doesn't (`bus_in.v`'s ARB_DDR 0 hands a master's
+three pins over). `stub_215/arbiter.v` is the first version: BREQ_N, REQ, BUSY_EN and CBRQ_EN move from I/O-cell
+registers on the same edge, so each follows it by the I/O register's clock-to-out (B11).
 
 ### SDRAM
 
@@ -288,13 +293,34 @@ models and spec checkers come from the card's earlier microcontroller design.
 nextpnr: the 100 MHz domain closes at −6 (108–120 MHz over five seeds with the host link, 2026-11-25); BCLK/, BUSY/,
 CBRQ/ and BPRN/ land in their input DDR registers, and the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O
 cells. For
-the roles, the three arbitration registers sit in their I/O cells with the zero-hold delay and the inverted clock.
+the roles (Role stubs, below), the three arbitration inputs and four outputs sit in their I/O cells, the inputs with the
+zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell.
+
+### Role stubs (pinout)
+
+Two build checks, not roles, made before ordering the boards (2026-11-25), so the pin map is tried the way the 215
+(R2) and the CSU (R3) will use it. `gateware/build.sh stub_215` and `stub_mem` build them; neither is for a working
+system.
+
+- **`stub_215`:** answers a write to its wake-up port (2063h), takes the bus through `arbiter.v` (R2.7's two release
+  modes), reads the word at the wake-up block, passes it out and back over the module's microSD pins at 25 MHz,
+  writes it to the next word, and pulls INT2 through the '595. It drives XA, XB and XD as a master: MASTER, then the
+  A sides a clock later; DAT_DIR, then the data; the other way round to let go, so the FPGA and a transceiver never
+  drive the same pin.
+- **`stub_mem`:** answers reads and writes in an 8 KB window of block RAM at 60000h, and reads of the 8741's ports
+  60h and 61h, with byte steering for 8- and 16-bit masters (B9) and INH1/, INH2/ honoured (R3.3): DAT_DIR, the data
+  and XACK/ a clock apart, and all three released straight from the command and INH pins (B8).
+- **Result:** every carrier pin and the microSD's six place, with no warnings. Over five seeds the system clock
+  closes at 117–129 MHz (CSU) and 121–141 MHz (215), and the 215's BCLK/ logic at 78–118 MHz against BCLK/'s 10 MHz.
+  The CSU's release path, command pin to XACK_EN and DAT_DIR, is 9.7–10.8 ns inside the FPGA: about 15 ns with the
+  pad buffers, as `signals.md` estimated.
 
 ### Bring-up (V3, V5)
 
 1. **Module alone, on USB:** the LED goes blue for the memory test, then green; identify; `memtest --sweep`, which
    measures the SDRAM clock's phase window; and the readout rate, which settles the baud rate. Done 2026-11-25:
-   1 Mbaud holds, the window is 165°–0°, 6,200 records a second.
+   1 Mbaud holds, the window is 165°–0°, 6,200 records a second. With a card in, `sdtest` gets R1 01h (idle) to CMD0 on
+   every try, so CLK, CMD, DAT0 and DAT3 are on the balls LiteX gives; DAT1 and DAT2 wait for the 4-bit mode (S4).
 2. **Carrier on the bench, 5 V, no backplane** (V3, with a scope): nothing driven; BPRO/ follows BPRN/ driven by hand;
    INIT/ held until the FPGA releases it.
 3. **In the NRM** (V5): statistics first (O1–O3, the edges after BCLK/), then traces: a boot from RESET, and the real

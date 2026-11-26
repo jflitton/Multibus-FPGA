@@ -51,15 +51,18 @@ module analyzer_top #(
         .A(A), .D(D), .BHEN(BHEN), .LOCK(LOCK), .INTA(INTA), .MRDC(MRDC), .MWTC(MWTC), .IORC(IORC), .IOWC(IOWC),
         .XACK_IN(XACK_IN), .BUSY_IN(BUSY_IN), .BPRN_IN(BPRN_IN), .BCLK_IN(BCLK_IN), .CCLK_IN(CCLK_IN),
         .INIT_IN(INIT_IN), .CBRQ_IN(CBRQ_IN), .INH1_IN(INH1_IN), .INH2_IN(INH2_IN),
-        .BUF_OE_N(BUF_OE_N), .INIT_EN(INIT_EN), .BREQ_N(BREQ_N), .REQ(REQ), .MASTER(MASTER), .DAT_DIR(DAT_DIR),
-        .XACK_EN(XACK_EN), .BUSY_EN(BUSY_EN), .CBRQ_EN(CBRQ_EN), .INH1_EN(INH1_EN), .INH2_EN(INH2_EN),
-        .BCLK_OUT(BCLK_OUT), .CCLK_OUT(CCLK_OUT), .BCLK_EN(BCLK_EN), .CCLK_EN(CCLK_EN),
-        .SR_STB(SR_STB), .SR_CLK(SR_CLK), .SR_DOUT(SR_DOUT), .SR_DIN(SR_DIN),
+        .BUF_OE_N(BUF_OE_N), .INIT_EN(INIT_EN), .SR_STB(SR_STB), .SR_CLK(SR_CLK), .SR_DOUT(SR_DOUT), .SR_DIN(SR_DIN),
+        .int_en(8'h00),
         .adr(adr), .dat(dat), .bhen(bhen), .lock(lock), .inta(inta), .mrdc(mrdc), .mwtc(mwtc), .iorc(iorc),
         .iowc(iowc), .xack(xack), .init(init), .inh1(inh1), .inh2(inh2), .cclk(cclk), .glitch(glitch),
         .bclk(bclk), .busy(busy), .cbrq(cbrq), .bprn(bprn), .int_in(int_in),
         .ready(ready), .init_held(init_held)
     );
+
+    // The analyzer drives nothing on the bus (R1.2): transceivers in, every enable off, not requesting
+    assign {BREQ_N, REQ, MASTER, DAT_DIR} = 4'b1000;
+    assign {XACK_EN, BUSY_EN, CBRQ_EN, INH1_EN, INH2_EN} = 5'b00000;
+    assign {BCLK_OUT, CCLK_OUT, BCLK_EN, CCLK_EN} = 4'b0000;
 
     // The trace: BUSY/, CBRQ/, BPRN/ at 5 ns, cycles, events, into the ring
     wire [2:0] arb_lvl, arb_edge, arb_half, arb_glitch;

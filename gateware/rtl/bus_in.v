@@ -14,10 +14,14 @@
 // same edge as the other lines' samples. That takes IDDRX1F's Q0 as the rising-edge sample and Q1 as the falling edge
 // after it, Lattice's usual DDR order; no Lattice document at hand states it. Were it the other way round, BCLK/
 // would show a 5 ns glitch at about half its edges, and the fix is swapping Q0 and Q1 here. CCLK/ is unfiltered too.
+// A master role sets ARB_DDR 0: BUSY/, CBRQ/ and BPRN/ then go to its arbitration sampler, since a pin's I/O register
+// can't feed both (docs/gateware.md, Arbitration sampler), and these four outputs read 0.
 
 `default_nettype none
 
-module bus_in (
+module bus_in #(
+    parameter integer ARB_DDR = 1  // 1: sample BCLK/, BUSY/, CBRQ/, BPRN/ every 5 ns (the analyzer)
+) (
     input  wire        clk,
     // pins: bus levels through the buffers, active low
     input  wire [23:0] A,
@@ -70,15 +74,19 @@ module bus_in (
     end
     assign {inh2, inh1, lock, init, xack, inta, iowc, iorc, mwtc, mrdc} = f;
 
-    wire [1:0] bclk_q, busy_q, cbrq_q, bprn_q;
-    IDDRX1F bclk_ddr (.D(BCLK_IN), .SCLK(clk), .RST(1'b0), .Q0(bclk_q[0]), .Q1(bclk_q[1]));
-    IDDRX1F busy_ddr (.D(BUSY_IN), .SCLK(clk), .RST(1'b0), .Q0(busy_q[0]), .Q1(busy_q[1]));
-    IDDRX1F cbrq_ddr (.D(CBRQ_IN), .SCLK(clk), .RST(1'b0), .Q0(cbrq_q[0]), .Q1(cbrq_q[1]));
-    IDDRX1F bprn_ddr (.D(BPRN_IN), .SCLK(clk), .RST(1'b0), .Q0(bprn_q[0]), .Q1(bprn_q[1]));
-    assign bclk = ~bclk_q;
-    assign busy = ~busy_q;
-    assign cbrq = ~cbrq_q;
-    assign bprn = ~bprn_q;
+    generate if (ARB_DDR) begin : arb_ddr
+        wire [1:0] bclk_q, busy_q, cbrq_q, bprn_q;
+        IDDRX1F bclk_ddr (.D(BCLK_IN), .SCLK(clk), .RST(1'b0), .Q0(bclk_q[0]), .Q1(bclk_q[1]));
+        IDDRX1F busy_ddr (.D(BUSY_IN), .SCLK(clk), .RST(1'b0), .Q0(busy_q[0]), .Q1(busy_q[1]));
+        IDDRX1F cbrq_ddr (.D(CBRQ_IN), .SCLK(clk), .RST(1'b0), .Q0(cbrq_q[0]), .Q1(cbrq_q[1]));
+        IDDRX1F bprn_ddr (.D(BPRN_IN), .SCLK(clk), .RST(1'b0), .Q0(bprn_q[0]), .Q1(bprn_q[1]));
+        assign bclk = ~bclk_q;
+        assign busy = ~busy_q;
+        assign cbrq = ~cbrq_q;
+        assign bprn = ~bprn_q;
+    end else begin : no_arb_ddr
+        assign {bclk, busy, cbrq, bprn} = 8'd0;
+    end endgenerate
 endmodule
 
 `default_nettype wire
