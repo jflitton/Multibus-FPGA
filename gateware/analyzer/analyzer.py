@@ -228,26 +228,46 @@ def decode_record(r: int | bytes) -> dict:
     return out
 
 
+TIME_SLACK = 1 << 24  # 168 ms: more than a record is ever written out of time order (a cycle goes in when it ends)
+
+
 def full_times(recs: list[dict]) -> list[int]:
-    """Each record's time with its wraps (2^32 clocks, 43 s), from the markers' wrap counts: each record is taken as
-    the nearest to the one before it, starting from the first marker. Records are out of time order by microseconds
-    at most (cycles wait for XACK/'s release)."""
+    """Each record's time with its wraps (2^32 clocks, 43 s). Start, wrap and trigger markers carry the wraps so far,
+    and a wrap marker goes in at every wrap, ahead of any record, so each record lies between the last such marker
+    before it in the file and the next wrap, give or take TIME_SLACK (a cycle that began before a wrap is written
+    after its marker). Records before the first such marker are timed back from it the same way. A file without one
+    (the ring wrapped in under 43 s) takes each record as the nearest to the one before it."""
+    wrap = 1 << 32
+
+    def fits(t: int, lo: int, hi: int) -> range:  # the times in [lo, hi) whose low 32 bits are t
+        return range(lo + (t - lo) % wrap, hi, wrap)
+
     def near(a: int, t: int) -> int:
-        base = a & ~0xFFFFFFFF
-        return min((base + d + t for d in (-1 << 32, 0, 1 << 32)), key=lambda x: abs(x - a))
+        return a + (t - a + wrap // 2) % wrap - wrap // 2
 
     out = [0] * len(recs)
-    if not recs:
+    first = next((i for i, r in enumerate(recs) if r["kind"] == "marker" and r["type"] != "lost"), None)
+    if first is None:
+        a = recs[0]["time"] if recs else 0
+        for i, r in enumerate(recs):
+            a = out[i] = near(a, r["time"])
         return out
-    first = next((i for i, r in enumerate(recs) if r["kind"] == "marker"), 0)
-    r0 = recs[first]
-    anchor = r0.get("epoch", 0) << 32 | r0["time"]
-    a = anchor
+    epoch = ref = 0
     for i in range(first, len(recs)):
-        a = out[i] = near(a, recs[i]["time"])
-    a = anchor
+        r = recs[i]
+        if r["kind"] == "marker" and r["type"] != "lost":
+            epoch, ref = r["epoch"], r["epoch"] * wrap + r["time"]
+            out[i] = ref
+            continue
+        c = fits(r["time"], ref - TIME_SLACK, (epoch + 1) * wrap + TIME_SLACK)
+        out[i] = c[0] if c else near(ref, r["time"])
+        ref = max(ref, out[i])
+    r0 = recs[first]
+    epoch, ref = r0["epoch"] - (r0["type"] == "wrap"), out[first]
     for i in range(first - 1, -1, -1):
-        a = out[i] = near(a, recs[i]["time"])
+        c = fits(recs[i]["time"], epoch * wrap - TIME_SLACK, ref + TIME_SLACK + 1)
+        out[i] = c[-1] if c else near(ref, recs[i]["time"])
+        ref = min(ref, out[i])
     return out
 
 

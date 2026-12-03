@@ -74,6 +74,34 @@ def test_uart(test: str) -> None:  # no I/O delays in it: one corner
     run("tb_uart", test, "typ")
 
 
+def test_full_times() -> None:
+    """analyzer.py's wraps of the 32-bit trace times, with the long quiet gaps of a windowed trace."""
+    sys.path.insert(0, str(GATEWARE / "analyzer"))
+    import analyzer as an
+
+    w = 1 << 32
+    cyc = lambda t: dict(kind="cycle", time=t % w)  # noqa: E731
+    mark = lambda kind, t: dict(kind="marker", type=kind, time=t % w, epoch=t // w)  # noqa: E731
+    want = [
+        5 * w - 1000, 5 * w - 10,           # the ring wrapped: no marker before these
+        5 * w,                              # wrap marker
+        5 * w - 50,                         # a cycle that began before the wrap, written after its marker
+        5 * w + 100, 5 * w + 200,           # a cycle, the trigger
+        5 * w + 0x0100_0000,
+        5 * w + 0xF000_0000,                # 40 s on, still before the next wrap
+        6 * w, 6 * w + 10,                  # wrap marker, records lost
+        7 * w, 8 * w,                       # two wraps with nothing between
+        8 * w + 0x9000_0000, 8 * w + 0x9000_0005,  # over half a wrap after the last marker
+    ]
+    recs = [cyc(t) for t in want]
+    for k, kind in ((2, "wrap"), (5, "trigger"), (8, "wrap"), (10, "wrap"), (11, "wrap")):
+        recs[k] = mark(kind, want[k])
+    recs[9] = dict(mark("lost", want[9]), count=3)
+    assert an.full_times(recs) == want
+    assert an.full_times(recs[:2]) == [w - 1000, w - 10]  # no marker: from epoch 0
+    assert an.full_times([]) == []
+
+
 def test_carrier_matches_schematic() -> None:
     if not (os.environ.get("KICAD_CLI") or shutil.which("kicad-cli") or
             Path("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli").exists()):
