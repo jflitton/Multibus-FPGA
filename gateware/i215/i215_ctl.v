@@ -69,8 +69,8 @@ module i215_ctl #(
     output wire [127:0] op_rec
 );
     localparam [1:0] HELD = 0, NEED_INIT = 1, IDLE = 2, BUSY = 3;
-    localparam [7:0] F_INIT = 8'h00, F_STATUS = 8'h01, F_READ = 8'h04, F_WRITE = 8'h06, F_BUFIO = 8'h0E,
-                     F_DIAG = 8'h0F;
+    localparam [7:0] F_INIT = 8'h00, F_STATUS = 8'h01, F_FORMAT = 8'h02, F_READ = 8'h04, F_WRITE = 8'h06,
+                     F_BUFIO = 8'h0E, F_DIAG = 8'h0F;
     // Status (CIB byte 1): 01h done, the unit in bits 4-5; a hard error adds 80h (summary) and 40h (hard), as the
     // firmware posts it (00E4h). Every error here is hard.
     localparam [7:0] ST_DONE = 8'h01, ST_HARD = 8'hC1;
@@ -110,6 +110,7 @@ module i215_ctl #(
     reg        to_host = 1'b0, board = 1'b0;
     reg        tbl_cyls = 1'b0;                 // Initialize's drive table has a cylinder count
     reg [7:0]  lo = 8'd0, hi = 8'd0;
+    reg [31:0] pattern = 32'd0;                 // Format's user pattern, its byte 1 lowest
     reg [23:0] wait_n = 24'd0;
     reg [6:0]  st = 7'd0, ret = 7'd0, dma_ret = 7'd0, ptr_ret = 7'd0;
     reg [19:0] ptr_addr = 20'd0;
@@ -125,7 +126,8 @@ module i215_ctl #(
         S_BIO = 37, S_TS0 = 38, S_TS1 = 39,
         S_DONE0 = 40, S_DONE1 = 41, S_SEM = 42, S_SEMW = 43, S_DONE2 = 44, S_DONE3 = 45, S_DONE4 = 46, S_DONE5 = 47,
         S_DMA = 48, S_DRD0 = 49, S_DRD1 = 50, S_DRD2 = 51, S_DWR0 = 52, S_DWR1 = 53, S_DSTEP = 54, S_DRD3 = 55,
-        S_DRD4 = 56, S_TBL4 = 57, S_DSET = 58, S_LBA0 = 59, S_LBA1 = 60, S_LBA2 = 61, S_LBA3 = 62;
+        S_DRD4 = 56, S_TBL4 = 57, S_DSET = 58, S_LBA0 = 59, S_LBA1 = 60, S_LBA2 = 61, S_LBA3 = 62,
+        S_FMT1 = 63, S_FMT2 = 64, S_FMT3 = 65, S_FMT4 = 66, S_FMT5 = 67;
 
     // a host access, then on to `next`
     task bus(input [19:0] a, input w, input wd, input [15:0] d, input [6:0] next);
@@ -164,9 +166,13 @@ module i215_ctl #(
         u_blocks <= img_blocks[32 * unit[1:0] +: 32];
         u_present <= present[unit[1:0]];
     end
-    // the address outside the unit's geometry: registered (timing), as cyl, head and sector settle well before dispatch
-    reg          chs_out = 1'b0;
-    always @(posedge clk) chs_out <= cyl >= u_cyls || head >= u_heads || sector >= u_secs;
+    // the address outside the unit's geometry: registered (timing), as cyl, head and sector settle well before
+    // dispatch. Format leaves the sector out: it formats the whole track.
+    reg          chs_out = 1'b0, track_out = 1'b0;
+    always @(posedge clk) begin
+        track_out <= cyl >= u_cyls || head >= u_heads;
+        chs_out <= cyl >= u_cyls || head >= u_heads || sector >= u_secs;
+    end
     // the block, (cyl x heads + head) x sectors + sector: two products by shift and add, 8 clocks each
     reg  [31:0]  m_a = 32'd0, m_acc = 32'd0;
     reg  [7:0]   m_b = 8'd0;
@@ -241,6 +247,10 @@ module i215_ctl #(
                     F_BUFIO:
                         if (cyl[15:14] != 2'b01) fail(ST_HARD, HE_ADDRESS);
                         else begin actual <= count; dma(head == 8'h00, 1'b1, {1'b1, cyl[10:0]}, count[15:0], S_DONE0); end
+                    F_FORMAT:
+                        if (!u_present || !sd_ready) fail(ST_HARD, HE_NOT_READY);
+                        else if (track_out) fail(ST_HARD, HE_ADDRESS);
+                        else bus(ptr, 1'b0, 1'b1, 16'd0, S_FMT1);                    // the type, pattern byte 1
                     F_READ, F_WRITE:
                         if (!u_present || !sd_ready) fail(ST_HARD, HE_NOT_READY);
                         else if (chs_out) fail(ST_HARD, HE_ADDRESS);
@@ -275,6 +285,21 @@ module i215_ctl #(
                 else st <= S_DONE0;
             end
 
+            // Format Track (the firmware's 03FDh): the buffer's 6 bytes are the track type, a 4-byte user pattern
+            // and the interleave. The firmware fills its sector buffer with the pattern repeated (0474h) and writes
+            // every sector of the track. An image has only the data fields, so each sector of the track gets the
+            // pattern, through Write's path; the type and interleave don't matter (no alternate tracks here). iNDX's
+            // FORMAT then reads each track back and checks the pattern.
+            S_FMT1: begin pattern[7:0] <= tmp[15:8]; bus(ptr + 20'd2, 1'b0, 1'b1, 16'd0, S_FMT2); end
+            S_FMT2: begin pattern[23:8] <= tmp; bus(ptr + 20'd4, 1'b0, 1'b0, 16'd0, S_FMT3); end
+            S_FMT3: begin
+                pattern[31:24] <= tmp[7:0]; ra <= 12'd0; bm_hold <= 1'b0;
+                left <= {15'd0, u_secs, 9'd0};                                // the track's sectors, as bytes
+                st <= S_FMT4;
+            end
+            S_FMT4: begin ra_wd <= pattern[8 * ra[1:0] +: 8]; ra_we <= 1'b1; st <= S_FMT5; end
+            S_FMT5: begin ra <= ra + 12'd1; st <= ra[8:0] == 9'd511 ? S_LBA0 : S_FMT4; end
+
             // the block of the first sector (u_heads and u_secs are the unit's: dispatch is after S_IO1's unit)
             S_LBA0: begin
                 m_a <= {16'd0, cyl}; m_b <= u_heads; m_acc <= {24'd0, head}; m_n <= 3'd0; m_second <= 1'b0;
@@ -286,21 +311,24 @@ module i215_ctl #(
                 if (m_n == 3'd7) st <= m_second ? S_LBA3 : S_LBA2;
             end
             S_LBA2: begin
-                m_a <= m_acc; m_b <= u_secs; m_acc <= {24'd0, sector}; m_n <= 3'd0; m_second <= 1'b1;
+                m_a <= m_acc; m_b <= u_secs; m_n <= 3'd0; m_second <= 1'b1;
+                m_acc <= func == F_FORMAT ? 32'd0 : {24'd0, sector};               // Format: the track's first
                 st <= S_LBA1;
             end
             S_LBA3: begin lba <= m_acc; st <= S_XFER; end
 
             // Read and Write, a sector at a time
-            S_XFER: if (left == 32'd0) st <= S_DONE0;
-                    else if (lba >= u_blocks) fail(ST_HARD, HE_ADDRESS);                // past the image
-                    else if (func == F_READ) st <= S_XSD;
+            S_XFER: if (left == 32'd0) begin
+                        if (func == F_FORMAT) actual <= 32'd0;                          // as the MAME model
+                        st <= S_DONE0;
+                    end else if (lba >= u_blocks) fail(ST_HARD, HE_ADDRESS);           // past the image
+                    else if (func == F_READ || func == F_FORMAT) st <= S_XSD;         // Format: the buffer's filled
                     else dma(1'b0, 1'b0, 12'd0, sec_bytes[15:0], S_XFILL);
             S_XFILL: if (ra[9] || sec_bytes == 32'd512) st <= S_XSD;           // a short sector: zeros after
                      else begin ra_wd <= 8'h00; ra_we <= 1'b1; st <= S_XF1; end
             S_XF1: begin ra <= ra + 12'd1; st <= S_XFILL; end
             S_XSD: if (!sd_busy) begin
-                sd_start <= 1'b1; sd_wr <= func == F_WRITE; sd_lba <= u_base + lba; bm_hold <= 1'b0;
+                sd_start <= 1'b1; sd_wr <= func != F_READ; sd_lba <= u_base + lba; bm_hold <= 1'b0;
                 st <= S_XSDW;
             end
             S_XSDW: if (sd_done) begin

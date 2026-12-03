@@ -493,10 +493,10 @@ async def ops_test(dut):
     want = bytes([0x00, 0x20, 0x00]) + CYLS.to_bytes(2, "little") + bytes([3, 7]) + CYLS.to_bytes(2, "little") \
         + bytes([3, 7, 0])
     assert s.peek(0x32001, 12) == want, "Transfer Status: %s, not %s" % (s.peek(0x32001, 12).hex(), want.hex())
-    st, actual, _ = await s.op(0x02, unit=2)
-    assert st == 0xE1, "Format (not implemented): status %02X" % st
+    st, actual, _ = await s.op(0x09, unit=2)
+    assert st == 0xE1, "Function 09 (invalid, as the firmware's 00B9h): status %02X" % st
     st, actual, _ = await s.op(0x01, buf=0x32001, count=12)
-    assert s.peek(0x32001, 2) == b"\x00\x08", "Transfer Status after Format: %s" % s.peek(0x32001, 2).hex()
+    assert s.peek(0x32001, 2) == b"\x00\x08", "Transfer Status after function 09: %s" % s.peek(0x32001, 2).hex()
     st, _, _ = await s.op(0x04, unit=1, count=512, buf=0x32000)
     assert st == 0xD1, "Read of unit 1 (no drive): status %02X" % st
     st, _, _ = await s.op(0x0F, unit=4)
@@ -615,4 +615,21 @@ async def fat_test(dut):
     for cyl, head in ((0, 2), (2, 0)):
         st, _, _ = await s.op(0x04, unit=2, cyl=cyl, head=head, buf=0x40000, count=512)
         assert st == 0xE1, "Read unit 2 C%d H%d, outside 2/2/8: status %02X" % (cyl, head, st)
+
+    # Format: every sector of the track gets the buffer's pattern (its bytes 1-4), as iNDX's FORMAT sends it (type
+    # 00, pattern CCh, interleave 3; the sector field left as it was); the buffer here at an odd address
+    s.poke(0x50001, bytes([0x00, 0x12, 0x34, 0x56, 0x78, 0x03]))
+    base = fat.first_block("hd2.img")
+    st, actual, _ = await s.op(0x02, unit=2, cyl=1, head=0, sector=0x0C, buf=0x50001, count=1024, us=20000)
+    assert (st, actual) == (0x21, 0), "Format unit 2 C1 H0: status %02X actual %d" % (st, actual)
+    track = bytes([0x12, 0x34, 0x56, 0x78]) * 128
+    for k in range(8):
+        assert s.sd.blocks.get(base + 16 + k) == track, "Format unit 2 C1 H0: sector %d" % k
+    assert base + 15 not in s.sd.blocks and base + 24 not in s.sd.blocks, "Format wrote outside its track"
+    st, _, _ = await s.op(0x04, unit=2, cyl=1, head=0, sector=5, buf=0x40000, count=512)
+    assert st == 0x21 and s.peek(0x40000, 512) == track, "Read after Format: status %02X" % st
+    st, _, _ = await s.op(0x02, unit=2, cyl=2, head=0, sector=0x0C, buf=0x50001)
+    assert st == 0xE1, "Format unit 2 C2, outside 2/2/8: status %02X" % st
+    st, _, _ = await s.op(0x02, unit=1, buf=0x50001)
+    assert st == 0xD1, "Format unit 1 (no image): status %02X" % st
     assert not s.mem.errors, s.mem.errors[0]

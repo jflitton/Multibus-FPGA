@@ -253,7 +253,8 @@ recording after the trigger, cyan once stopped; dark while idle after a test the
 
 **Status: runs iNDX in the NRM, 2026-12-03: booted from a raw card, then from `HD0 iNDX boot.img` on a FAT32 card,
 with the power-up test's units 1–3 NOT INSTALLED as on the real 215, and a file written from AEdit read back after a
-reset.** A command-level 215B, as S4 asks: a state machine, no 8089. It answers the wake-up port, runs the
+reset. With WD1 added to iNDX's configuration, `FORMAT WD1 SCRATCH` formatted a zero-filled `HD1 scratch.img` to
+FORMAT COMPLETE.** A command-level 215B, as S4 asks: a state machine, no 8089. It answers the wake-up port, runs the
 host protocol in the 215B firmware's order, and carries out the functions the power-up test, the boot ROM and iNDX
 issue (R2.4) on disk images on the module's microSD (C1). Its
 spec is the command-level 215 in the NRM's MAME model, which boots iNDX making the same operations, in the same order,
@@ -293,10 +294,11 @@ In the firmware's order:
 |---|---|
 | 00 Initialize | Reads the 8-byte drive table. With cylinders, it looks for the drive, and a unit with no image is not ready (C1h with the unit, hard error E), as the firmware posts it (0297h): the power-up test's first round, which then prints NOT INSTALLED. A table of zeros passes any unit without looking: the boot ROM and iNDX send units 1–3 zeros. A table with cylinders, heads (fixed plus removable) and sectors sets the unit's geometry. Actual count CFCE7B45h for unit 0 (`& 3 == 1`, the 215B's mark, R2.5), 8 for the others, either way. About 20 µs: iNDX polls for only 50 µs before falling back to 1.74 s. |
 | 01 Transfer Status | 12 bytes, as the manual's Table 3-1: the last error's hard-error word, the soft-error byte, then the failed operation's cylinder, head and sector twice (desired and actual), and retries. |
+| 02 Format | Every sector of the track gets the buffer's 4-byte pattern (its bytes 1–4), as the firmware fills its sector buffer (0474h); the track type and interleave don't matter on an image, so there are no alternate tracks. Not ready with no image; invalid address past the cylinders or heads (the sector field isn't used). iNDX's FORMAT formats every track (cylinders 0–524), then reads cylinders 0–512 back for the pattern. |
 | 04 Read, 06 Write | A unit's image, a sector at a time through the buffer; a short last sector is written out with zeros. A unit with no image: not ready. Past the geometry (R2.6) or the image's end: invalid address. |
 | 0E Buffer I/O | The board's 2 KB RAM, 4000–47FFh: the cylinder field is the board address; head FFh into the board, 00h out. |
 | 0F Diagnostic | Done at once. |
-| others | Invalid command, as the firmware's 00B9h. The NRM issues none of them (`roles.md`). |
+| others | Invalid command, as the firmware's 00B9h. The NRM issues none of them in a boot (`roles.md`). |
 
 Status: bit 0 done, bits 4–5 the unit; an error adds bit 7 (summary) and bit 6 (hard), so every error here posts C1h
 with the unit (the firmware's 00E4h). Hard-error bits (Transfer Status bytes 0–1, the manual's Table 3-2): B invalid
@@ -414,7 +416,7 @@ models and spec checkers come from the card's earlier microcontroller design.
   - a FAT32 card: images found in the root directory's second cluster, past a volume label, a deleted entry, a
     directory, macOS's `._` file and a text file; a second image for a unit and a fragmented one, each logged and
     not used; each unit reading its own file, Write landing in it, the file's end an invalid address; Initialize's
-    table setting a unit's geometry;
+    table setting a unit's geometry; Format filling one track with the pattern and nothing else;
   - Buffer I/O in and out;
   - the serial log's lines.
 - **Checks:**
@@ -445,8 +447,8 @@ nextpnr: the 100 MHz domain closes at −6 (108–120 MHz over five seeds with t
 CBRQ/ and BPRN/ land in their input DDR registers, and the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O
 cells. For
 the roles (Role stubs, below), the three arbitration inputs and four outputs sit in their I/O cells, the inputs with the
-zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell. The 215 role closes at 103 MHz in 4,491
-LUTs (18 %) and 4 block RAMs (2026-12-03, with the FAT32 scan).
+zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell. The 215 role closes at 104 MHz in 4,762
+LUTs (19 %) and 4 block RAMs (2026-12-03, with the FAT32 scan and Format).
 
 ### Role stubs (pinout)
 
