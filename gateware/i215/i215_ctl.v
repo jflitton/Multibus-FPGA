@@ -14,25 +14,32 @@
 // Functions: 00 Initialize, 04 Read, 06 Write, 0F Diagnostic (the boot ROM and iNDX); 0E Buffer I/O (the power-up
 // test); 01 Transfer Status (after an error). Any other fails with a hard error. Status: bit 0 complete, bits 4-5
 // unit, bit 6 hard error, bit 7 summary error: C1h | unit for every error here.
-// Unit 0 is the disk image on the microSD, from block IMAGE_LBA: LBA = (cyl x HEADS + head) x SECTORS + sector,
-// running on across tracks and cylinders. Units 1-3 have no drive: not ready, as the 215B posts a unit that isn't
+// Units 0-3 are the disk images fat_scan.v finds on the microSD (HD0*.img to HD3*.img, or a raw card as unit 0): a
+// unit's block = (cyl x heads + head) x sectors + sector from its image's first, running on across tracks and
+// cylinders, within the image. Heads, sectors and cylinders are the unit's last Initialize table with cylinders, and
+// Wini_P35's (R2.6) until one comes. A unit with no image is not ready, as the 215B posts a unit that isn't
 // connected, to an Initialize whose table has cylinders (023Ch; the power-up test then prints NOT INSTALLED). A table
-// of zeros passes them, as the boot ROM and iNDX send it.
+// of zeros passes it, as the boot ROM and iNDX send units they don't use. Operations wait while the card is scanned
+// (`hold`); the first channel attention after a reset doesn't, as the power-up test allows it only a few ms.
 // Initialize's actual count is CFCE7B45h for unit 0 (bits 1-0 = 01: a 215B, R2.5) and 8 for the others, as the
 // 215B's firmware writes. It answers within 50 us: iNDX polls only that long before falling back to a 1.74 s wait.
 
 module i215_ctl #(
     parameter [15:0] WUA       = 16'h2063,
-    parameter integer CYLS     = 525,      // Wini_P35 (R2.6)
+    parameter integer CYLS     = 525,      // each unit's geometry until an Initialize sets it: Wini_P35 (R2.6)
     parameter integer HEADS    = 5,
     parameter integer SECTORS  = 23,
-    parameter [31:0] IMAGE_LBA = 32'd0,    // the image's first block on the card
     parameter integer RETRY_US = 100       // the status semaphore checked again after this long
 ) (
     input  wire        clk,
     input  wire        stop,               // reset, INIT/, or the card not ready
     input  wire        wake,               // one clock: a write to the wake-up port
     input  wire [1:0]  wake_val,
+    // fat_scan.v: the images
+    input  wire        hold,
+    input  wire [3:0]  present,
+    input  wire [127:0] img_base,          // unit u's first block on the card at [32u +: 32]
+    input  wire [127:0] img_blocks,        // and its size in blocks
     output reg         irq = 1'b0,         // one clock: interrupt the host
     output reg  [1:0]  mode = 2'd1,        // 0 held, 1 waiting to initialize, 2 idle, 3 busy: for the LEDs
     // mb_master.v
@@ -73,7 +80,6 @@ module i215_ctl #(
     localparam [15:0] HE_INVALID = 16'h0800, HE_MEDIA = 16'h1000, HE_ADDRESS = 16'h2000, HE_NOT_READY = 16'h4000,
                       HE_UNIT = 16'h6000;
     localparam [19:0] WUB = {WUA, 4'h0};
-    localparam integer TOTAL = CYLS * HEADS * SECTORS;
 
     // ---- the buffer: sectors at 000-1FF, the board's 2 KB RAM (its 4000-47FF) at 800-FFF. Port A is the logic's,
     // and takes the card's bytes as a sector comes in (nothing else uses the buffer then); port B reads for the card.
@@ -119,7 +125,7 @@ module i215_ctl #(
         S_BIO = 37, S_TS0 = 38, S_TS1 = 39,
         S_DONE0 = 40, S_DONE1 = 41, S_SEM = 42, S_SEMW = 43, S_DONE2 = 44, S_DONE3 = 45, S_DONE4 = 46, S_DONE5 = 47,
         S_DMA = 48, S_DRD0 = 49, S_DRD1 = 50, S_DRD2 = 51, S_DWR0 = 52, S_DWR1 = 53, S_DSTEP = 54, S_DRD3 = 55,
-        S_DRD4 = 56, S_TBL4 = 57, S_DSET = 58;
+        S_DRD4 = 56, S_TBL4 = 57, S_DSET = 58, S_LBA0 = 59, S_LBA1 = 60, S_LBA2 = 61, S_LBA3 = 62;
 
     // a host access, then on to `next`
     task bus(input [19:0] a, input w, input wd, input [15:0] d, input [6:0] next);
@@ -143,12 +149,29 @@ module i215_ctl #(
         end
     endtask
 
-    // the block of a cylinder, head and sector: settled two clocks after the IOPB's fields (dispatch is later)
-    reg  [31:0] lba_trk = 32'd0, lba_calc = 32'd0;
+    // each unit's geometry, and the operation's unit's: settled a clock after `unit` (dispatch is later)
+    reg  [63:0]  g_cyls = {4{CYLS[15:0]}};
+    reg  [31:0]  g_heads = {4{HEADS[7:0]}}, g_secs = {4{SECTORS[7:0]}};
+    reg  [15:0]  u_cyls = 16'd0, t_cyls = 16'd0;
+    reg  [7:0]   u_heads = 8'd0, u_secs = 8'd0, t_heads = 8'd0, t_secs = 8'd0;
+    reg  [31:0]  u_base = 32'd0, u_blocks = 32'd0;
+    reg          u_present = 1'b0;
     always @(posedge clk) begin
-        lba_trk <= cyl * HEADS + head;
-        lba_calc <= lba_trk * SECTORS + sector;
+        u_cyls <= g_cyls[16 * unit[1:0] +: 16];
+        u_heads <= g_heads[8 * unit[1:0] +: 8];
+        u_secs <= g_secs[8 * unit[1:0] +: 8];
+        u_base <= img_base[32 * unit[1:0] +: 32];
+        u_blocks <= img_blocks[32 * unit[1:0] +: 32];
+        u_present <= present[unit[1:0]];
     end
+    // the address outside the unit's geometry: registered (timing), as cyl, head and sector settle well before dispatch
+    reg          chs_out = 1'b0;
+    always @(posedge clk) chs_out <= cyl >= u_cyls || head >= u_heads || sector >= u_secs;
+    // the block, (cyl x heads + head) x sectors + sector: two products by shift and add, 8 clocks each
+    reg  [31:0]  m_a = 32'd0, m_acc = 32'd0;
+    reg  [7:0]   m_b = 8'd0;
+    reg  [2:0]   m_n = 3'd0;
+    reg          m_second = 1'b0;
 
     wire [11:0] ra_next = board ? {1'b1, ra[10:0] + 11'd1} : ra + 12'd1;
     // a word transfer: the host address even, 2 bytes left. Registered (timing): S_DSET gives it a clock to follow
@@ -174,7 +197,7 @@ module i215_ctl #(
         end else case (st)
             S_IDLE: begin
                 bm_hold <= 1'b0;
-                if (pending && !(wake && wake_val == 2'd1) && !bm_cycling) begin
+                if (pending && !(wake && wake_val == 2'd1) && !bm_cycling && !(ca_mode == IDLE && hold)) begin
                     pending <= 1'b0;
                     if (ca_mode == NEED_INIT) bus(WUB, 1'b0, 1'b0, 16'd0, S_INIT0);   // the bus-width byte
                     else if (ca_mode == IDLE) begin ca_mode <= BUSY; st <= S_START; end
@@ -219,9 +242,9 @@ module i215_ctl #(
                         if (cyl[15:14] != 2'b01) fail(ST_HARD, HE_ADDRESS);
                         else begin actual <= count; dma(head == 8'h00, 1'b1, {1'b1, cyl[10:0]}, count[15:0], S_DONE0); end
                     F_READ, F_WRITE:
-                        if (unit[1:0] != 2'd0 || !sd_ready) fail(ST_HARD, HE_NOT_READY);
-                        else if (cyl >= CYLS || head >= HEADS || sector >= SECTORS) fail(ST_HARD, HE_ADDRESS);
-                        else begin lba <= lba_calc; st <= S_XFER; end
+                        if (!u_present || !sd_ready) fail(ST_HARD, HE_NOT_READY);
+                        else if (chs_out) fail(ST_HARD, HE_ADDRESS);
+                        else st <= S_LBA0;
                     default: fail(ST_HARD, HE_INVALID);
                 endcase
 
@@ -236,25 +259,48 @@ module i215_ctl #(
             // prints NOT INSTALLED); a table of zeros passes any unit without looking (the power-up test's second
             // round, and units 1-3 from the boot ROM and iNDX). The actual count is set either way.
             S_TBL0: bus(ptr, 1'b0, 1'b1, 16'd0, S_TBL1);
-            S_TBL1: begin tbl_cyls <= tmp != 16'd0; bus(ptr + 20'd2, 1'b0, 1'b1, 16'd0, S_TBL2); end
-            S_TBL2: bus(ptr + 20'd4, 1'b0, 1'b1, 16'd0, S_TBL3);
-            S_TBL3: bus(ptr + 20'd6, 1'b0, 1'b1, 16'd0, S_TBL4);
+            S_TBL1: begin                                                   // cylinders
+                tbl_cyls <= tmp != 16'd0; t_cyls <= tmp; bus(ptr + 20'd2, 1'b0, 1'b1, 16'd0, S_TBL2);
+            end
+            S_TBL2: begin t_heads <= tmp[7:0] + tmp[15:8]; bus(ptr + 20'd4, 1'b0, 1'b1, 16'd0, S_TBL3); end  // fixed, removable
+            S_TBL3: begin t_secs <= tmp[7:0]; bus(ptr + 20'd6, 1'b0, 1'b1, 16'd0, S_TBL4); end              // sectors
             S_TBL4: begin
                 actual <= unit[1:0] == 2'd0 ? 32'hCFCE_7B45 : 32'd8;
-                if (tbl_cyls && (unit[1:0] != 2'd0 || !sd_ready)) fail(ST_HARD, HE_NOT_READY);
+                if (tbl_cyls && t_heads != 8'd0 && t_secs != 8'd0) begin
+                    g_cyls[16 * unit[1:0] +: 16] <= t_cyls;
+                    g_heads[8 * unit[1:0] +: 8] <= t_heads;
+                    g_secs[8 * unit[1:0] +: 8] <= t_secs;
+                end
+                if (tbl_cyls && (!u_present || !sd_ready)) fail(ST_HARD, HE_NOT_READY);
                 else st <= S_DONE0;
             end
 
+            // the block of the first sector (u_heads and u_secs are the unit's: dispatch is after S_IO1's unit)
+            S_LBA0: begin
+                m_a <= {16'd0, cyl}; m_b <= u_heads; m_acc <= {24'd0, head}; m_n <= 3'd0; m_second <= 1'b0;
+                st <= S_LBA1;
+            end
+            S_LBA1: begin
+                if (m_b[0]) m_acc <= m_acc + m_a;
+                m_a <= {m_a[30:0], 1'b0}; m_b <= {1'b0, m_b[7:1]}; m_n <= m_n + 3'd1;
+                if (m_n == 3'd7) st <= m_second ? S_LBA3 : S_LBA2;
+            end
+            S_LBA2: begin
+                m_a <= m_acc; m_b <= u_secs; m_acc <= {24'd0, sector}; m_n <= 3'd0; m_second <= 1'b1;
+                st <= S_LBA1;
+            end
+            S_LBA3: begin lba <= m_acc; st <= S_XFER; end
+
             // Read and Write, a sector at a time
             S_XFER: if (left == 32'd0) st <= S_DONE0;
-                    else if (lba >= TOTAL) fail(ST_HARD, HE_ADDRESS);
+                    else if (lba >= u_blocks) fail(ST_HARD, HE_ADDRESS);                // past the image
                     else if (func == F_READ) st <= S_XSD;
                     else dma(1'b0, 1'b0, 12'd0, sec_bytes[15:0], S_XFILL);
             S_XFILL: if (ra[9] || sec_bytes == 32'd512) st <= S_XSD;           // a short sector: zeros after
                      else begin ra_wd <= 8'h00; ra_we <= 1'b1; st <= S_XF1; end
             S_XF1: begin ra <= ra + 12'd1; st <= S_XFILL; end
             S_XSD: if (!sd_busy) begin
-                sd_start <= 1'b1; sd_wr <= func == F_WRITE; sd_lba <= IMAGE_LBA + lba; bm_hold <= 1'b0;
+                sd_start <= 1'b1; sd_wr <= func == F_WRITE; sd_lba <= u_base + lba; bm_hold <= 1'b0;
                 st <= S_XSDW;
             end
             S_XSDW: if (sd_done) begin

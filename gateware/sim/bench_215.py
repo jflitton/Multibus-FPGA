@@ -4,12 +4,15 @@ run_tests.py, which gives each test its own simulation.
 The rest of the system: a memory board (bus_agents.Slaves) holding the host's control blocks and buffers; the host,
 writing the wake-up port as the CPIO (a byte on DAT0-7) or the SPU (an odd byte on DAT8-F) through bus_agents.Master,
 above the card in a serial priority chain; and a microSD card in SPI mode (SdCard) holding the disk image. The checks
-follow the MAME model that boots iNDX (nrm-mame's isbc215_cmd.cpp) and the real 215B's trace:
+follow the MAME model that boots iNDX (nrm-mame's isbc215_cmd.cpp), the 215B's firmware and its trace:
   - ops: the first channel attention, Initialize of units 0-3 (answered within 50 us; 1-3 not ready, as the 215B's
     firmware posts a unit with no drive, unless the table is zeros), Diagnostic and its interrupt, the status semaphore wait, hard errors and
     Transfer Status (the manual's layout and error bits), an unknown function, and the serial log;
   - data: Read across a track into an odd buffer address, Write with a short last sector, both read back, and Buffer
-    I/O in and out.
+    I/O in and out;
+  - fat: images as HD0*.img to HD3*.img files on a FAT32 card (Fat32): the scan's choices and log lines, each unit
+    reading and writing its own file, its bounds, and geometry from Initialize's table.
+The first two use a raw card (block 0 doesn't end in 55AAh), which is unit 0.
 """
 
 from __future__ import annotations
@@ -48,8 +51,8 @@ class SdCard:
     """A microSD card in SPI mode: CMD0, CMD8, CMD55 + ACMD41 (ready at the second), CMD58 (SDHC: block addresses),
     CMD16, CMD17 and CMD24. It takes MOSI at SCLK's rising edge and changes DAT0 5 ns after its falling edge."""
 
-    def __init__(self, dut, sdhc: bool = True):
-        self.dut, self.sdhc = dut, sdhc
+    def __init__(self, dut, sdhc: bool = True, image=None):
+        self.dut, self.sdhc, self.image = dut, sdhc, image
         self.blocks: dict[int, bytes] = {}
         self.reads: list[int] = []
         self.writes: list[int] = []
@@ -61,7 +64,11 @@ class SdCard:
         self.outb = 0xFF
 
     def block(self, lba: int) -> bytes:
-        return self.blocks.get(lba) or bytes(image_byte(lba, i) for i in range(512))
+        if lba in self.blocks:
+            return self.blocks[lba]
+        if self.image:
+            return self.image.block(lba)
+        return bytes(image_byte(lba, i) for i in range(512))
 
     def start(self) -> None:
         cocotb.start_soon(self._cs())
@@ -164,6 +171,113 @@ class SdCard:
         self.q += r
 
 
+class Fat32:
+    """A FAT32 card as macOS formats one: a partition table with one FAT32 partition, its boot sector, two FATs, and
+    a root directory over two clusters that aren't adjacent. add() puts a file in the root directory, with a long
+    name (LFN entries) unless `lfn` is False; block k of a file reads as image_byte(100000 * seed + k)."""
+
+    SPC = 8                                       # sectors a cluster
+
+    def __init__(self, part: int = 2048, rsv: int = 32, clusters: int = 4096):
+        self.part, self.rsv = part, rsv
+        self.fatsz = ((clusters + 2) * 4 + 511) // 512
+        self.fat_lba = part + rsv
+        self.data_lba = self.fat_lba + 2 * self.fatsz
+        self.fat = [0x0FFFFFF8, 0x0FFFFFFF] + [0] * clusters
+        self.root = [2, 9]                        # the root directory: cluster 2, then 9
+        self.fat[2], self.fat[9] = 9, 0x0FFFFFFF
+        self.next = 16
+        self.dir: list[list[bytes]] = [[], []]
+        self.files: dict[str, tuple[list[int], int, int]] = {}   # long name: (clusters, size, seed)
+        self.owner: dict[int, tuple[int, int]] = {}            # cluster: (seed, its index in the file)
+
+    def clus_lba(self, c: int) -> int:
+        return self.data_lba + (c - 2) * self.SPC
+
+    def add(self, long: str, short: str, size: int, where: int = 0, lfn: bool = True, attr: int = 0x20,
+            fragment: bool = False, deleted: bool = False) -> None:
+        n = max(1, -(-size // (512 * self.SPC))) if size or attr & 0x10 else 0
+        if fragment:                              # two runs, apart
+            first = list(range(self.next, self.next + n // 2))
+            self.next += n // 2 + 3
+            chain = first + list(range(self.next, self.next + n - n // 2))
+            self.next += n - n // 2
+        else:
+            chain = list(range(self.next, self.next + n))
+            self.next += n
+        for a, b in zip(chain, chain[1:] + [0x0FFFFFFF]):
+            self.fat[a] = b
+        seed = len(self.files) + 1
+        for k, c in enumerate(chain):
+            self.owner[c] = (seed, k)
+        self.files[long] = (chain, size, seed)
+        name = short.encode("latin-1")
+        assert len(name) == 11
+        if lfn:
+            check = 0
+            for b in name:
+                check = (((check & 1) << 7) + (check >> 1) + b) & 0xFF
+            chars = [ord(c) for c in long]
+            if len(chars) % 13:
+                chars += [0x0000] + [0xFFFF] * (12 - len(chars) % 13)
+            parts = [chars[i:i + 13] for i in range(0, len(chars), 13)]
+            for k in range(len(parts), 0, -1):
+                c = parts[k - 1]
+                e = bytearray(32)
+                e[0] = 0xE5 if deleted else k | (0x40 if k == len(parts) else 0)
+                for j, off in enumerate([1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30]):
+                    e[off:off + 2] = c[j].to_bytes(2, "little")
+                e[11], e[13] = 0x0F, check
+                self.dir[where].append(bytes(e))
+        e = bytearray(32)
+        e[0:11] = (b"\xe5" + name[1:]) if deleted else name
+        e[11] = attr
+        c0 = chain[0] if chain else 0
+        e[20:22] = (c0 >> 16).to_bytes(2, "little")
+        e[26:28] = (c0 & 0xFFFF).to_bytes(2, "little")
+        e[28:32] = (0 if attr & 0x10 else size).to_bytes(4, "little")
+        self.dir[where].append(bytes(e))
+
+    def file_block(self, long: str, k: int) -> bytes:
+        seed = self.files[long][2]
+        return bytes(image_byte(100000 * seed + k, i) for i in range(512))
+
+    def first_block(self, long: str) -> int:
+        return self.clus_lba(self.files[long][0][0])
+
+    def block(self, lba: int) -> bytes:
+        if lba == 0:                              # the partition table
+            b = bytearray(512)
+            b[0x1C2], b[0x1C6:0x1CA] = 0x0C, self.part.to_bytes(4, "little")
+            b[0x1CA:0x1CE] = (self.data_lba + len(self.fat) * self.SPC - self.part).to_bytes(4, "little")
+            b[510:512] = b"\x55\xaa"
+            return bytes(b)
+        if lba == self.part:                      # the volume's boot sector
+            b = bytearray(512)
+            b[0:3], b[3:11] = b"\xeb\x58\x90", b"BSD  4.4"
+            b[0x0B:0x0D], b[0x0D], b[0x0E:0x10], b[0x10] = (512).to_bytes(2, "little"), self.SPC, \
+                self.rsv.to_bytes(2, "little"), 2
+            b[0x15], b[0x24:0x28], b[0x2C:0x30] = 0xF8, self.fatsz.to_bytes(4, "little"), (2).to_bytes(4, "little")
+            b[0x52:0x5A], b[510:512] = b"FAT32   ", b"\x55\xaa"
+            return bytes(b)
+        if self.fat_lba <= lba < self.data_lba:   # either FAT
+            k = (lba - self.fat_lba) % self.fatsz
+            ents = (self.fat + [0] * (self.fatsz * 128))[128 * k:128 * k + 128]
+            return b"".join(e.to_bytes(4, "little") for e in ents)
+        if lba >= self.data_lba:
+            c, s = 2 + (lba - self.data_lba) // self.SPC, (lba - self.data_lba) % self.SPC
+            if c in self.root:                    # the root directory: cluster 2 filled up with deleted entries
+                ents = self.dir[self.root.index(c)]
+                if c == self.root[0]:
+                    ents = ents + [b"\xe5" + bytes(31)] * (16 * self.SPC - len(ents))
+                ents = ents + [bytes(32)] * (16 * self.SPC)
+                return b"".join(ents[16 * s:16 * s + 16])
+            if c in self.owner:
+                seed, k = self.owner[c]
+                return bytes(image_byte(100000 * seed + k * self.SPC + s, i) for i in range(512))
+        return bytes(512)
+
+
 class Jobs(ba.Work):
     """bus_agents.Work for a host that has particular cycles to run, in order."""
 
@@ -186,7 +300,7 @@ class Jobs(ba.Work):
 class System:
     """The bus around the card: memory, the host, the microSD."""
 
-    def __init__(self, dut, seed: int = 1):
+    def __init__(self, dut, seed: int = 1, image=None):
         self.dut = dut
         self.rng = random.Random(seed)
         self.edges = ba.Edges("random", self.rng)
@@ -194,7 +308,7 @@ class System:
         self.log: list[ba.Cycle] = []
         self.jobs = Jobs(self.rng)
         self.host = ba.Master(dut, 0, self.jobs, self.edges, ba.Pins(dut), lambda name: self.jobs.q.pop(0), self.log)
-        self.sd = SdCard(dut)
+        self.sd = SdCard(dut, image=image)
         self.lines: list[str] = []
 
     async def start(self) -> None:
@@ -213,6 +327,11 @@ class System:
                 break
             await Timer(1, unit="us")
         assert lv(d.fpga.sd_ready) == "1", "the microSD didn't start up"
+        for _ in range(20000):
+            if lv(d.fpga.scan.first) == "0":
+                break
+            await Timer(1, unit="us")
+        assert lv(d.fpga.scan.first) == "0", "the microSD's scan didn't finish"
 
     # host memory
     def poke(self, addr: int, data: bytes) -> None:
@@ -389,12 +508,14 @@ async def ops_test(dut):
     assert s.peek(0x32001, 2) == b"\x00\x00", "Transfer Status didn't clear the last error"
 
     await Timer(20, unit="us")
+    assert s.lines[0] == "HD0 raw card      FFFFFFFF RAW", "the scan's line: %r" % s.lines[0]
+    ops = s.lines[1:]
     n_ops = 4 + 1 + 4 + 1 + 1 + 8
-    assert len(s.lines) == n_ops, "serial log: %d lines, %d operations: %s" % (len(s.lines), n_ops, s.lines)
-    assert s.lines[0] == "0 00 0001 0000 00 00 20BD9 0000 01 CE7B45", s.lines[0]
-    assert s.lines[1] == "1 00 0001 0000 00 00 20BD9 0000 D1 000008", s.lines[1]
-    assert s.lines[6] == "1 00 0001 0000 00 00 20BE9 0000 11 000008", s.lines[6]
-    assert s.lines[9].startswith("0 0F 0200 "), s.lines[9]
+    assert len(ops) == n_ops, "serial log: %d lines, %d operations: %s" % (len(ops), n_ops, ops)
+    assert ops[0] == "0 00 0001 0000 00 00 20BD9 0000 01 CE7B45", ops[0]
+    assert ops[1] == "1 00 0001 0000 00 00 20BD9 0000 D1 000008", ops[1]
+    assert ops[6] == "1 00 0001 0000 00 00 20BE9 0000 11 000008", ops[6]
+    assert ops[9].startswith("0 0F 0200 "), ops[9]
     assert not s.mem.errors, s.mem.errors[0]
 
 
@@ -438,4 +559,60 @@ async def data_test(dut):
     st, actual, _ = await s.op(0x0E, cyl=0x4000, head=0x00, buf=0x31001, count=1536)
     assert (st, actual) == (0x01, 1536), "Buffer I/O out: status %02X actual %d" % (st, actual)
     assert s.peek(0x31001, 1536) == pattern, "Buffer I/O: the pattern came back different"
+    assert not s.mem.errors, s.mem.errors[0]
+
+
+@cocotb.test()
+async def fat_test(dut):
+    fat = Fat32()
+    fat.add("MULTIBUS", "MULTIBUS   ", 0, lfn=False, attr=0x08)              # the volume label
+    fat.add("._HD0 iNDX boot.img", "_HD0IN~1IMG", 4096)                      # macOS's metadata for the next
+    fat.add("HD2 old.img", "HD2OLD~1IMG", 512, deleted=True)
+    fat.add("HD3", "HD3        ", 0, attr=0x10, lfn=False)                   # a directory
+    fat.add("HD0 iNDX boot.img", "HD0IND~1IMG", 64 * 1024)
+    fat.add("HD1 fragmented.img", "HD1FRA~1IMG", 32 * 1024, fragment=True)
+    fat.add("HD0 second.img", "HD0SEC~1IMG", 16 * 1024)                      # a second image for unit 0
+    fat.add("HD3 notes.txt", "HD3NOT~1TXT", 100)
+    fat.add("hd2.img", "HD2     IMG", 16 * 1024, where=1, lfn=False)        # in the root's second cluster
+    s = System(dut, seed=4, image=fat)
+    await s.start()
+    await Timer(20, unit="us")
+    assert s.lines[:4] == ["HD0 HD0 second.im 00000020 DUP", "HD0 HD0 iNDX boot 00000080 OK",
+                           "HD1 HD1 fragmente 00000040 FRAG", "HD2 HD2     .IMG  00000020 OK"], s.lines
+    assert int(dut.fpga.scan.present.value) == 0b0101, "units found: %s" % dut.fpga.scan.present.value
+    await first_attention(s)
+
+    # Initialize with a drive table: a unit with no image (or only a fragmented one) isn't there
+    s.poke(TABLE, bytes([0x0D, 0x02, 0x05, 0x00, 0x17, 0x00, 0x02, 0x0B]))
+    for unit, want in enumerate([0x01, 0xD1, 0x21, 0xF1]):
+        st, _, _ = await s.op(0x00, unit=unit, buf=TABLE)
+        assert st == want, "Initialize unit %d: status %02X, not %02X" % (unit, st, want)
+
+    # each unit reads its own file; past its end is an invalid address
+    st, actual, _ = await s.op(0x04, unit=2, cyl=0, head=0, sector=5, buf=0x40001, count=1024)
+    assert (st, actual) == (0x21, 1024), "Read unit 2: status %02X actual %d" % (st, actual)
+    assert s.peek(0x40001, 1024) == fat.file_block("hd2.img", 5) + fat.file_block("hd2.img", 6), "Read unit 2"
+    st, _, _ = await s.op(0x04, unit=2, cyl=0, head=1, sector=9, buf=0x40000, count=512)
+    assert st == 0xE1, "Read unit 2 past its 32 blocks: status %02X" % st
+    st, _, _ = await s.op(0x01, buf=0x32000, count=12)
+    assert s.peek(0x32000, 2) == b"\x00\x20", "Transfer Status: %s" % s.peek(0x32000, 2).hex()
+
+    # Write lands in unit 0's file, and reads back
+    data = bytes(random.Random(5).randrange(256) for _ in range(512))
+    s.poke(0x60000, data)
+    st, _, _ = await s.op(0x06, unit=0, cyl=1, head=0, sector=0, buf=0x60000, count=512)
+    assert st == 0x01, "Write unit 0: status %02X" % st
+    assert s.sd.blocks.get(fat.first_block("HD0 iNDX boot.img") + 115) == data, "Write unit 0: not in its file"
+    st, _, _ = await s.op(0x04, unit=0, cyl=1, head=0, sector=0, buf=0x61000, count=512)
+    assert st == 0x01 and s.peek(0x61000, 512) == data, "Write unit 0: read back"
+
+    # Initialize's table sets the unit's geometry: 2 cylinders, 2 heads, 8 sectors over hd2.img's 32 blocks
+    s.poke(TABLE + 0x20, bytes([0x02, 0x00, 0x02, 0x00, 0x08, 0x00, 0x02, 0x00]))
+    st, _, _ = await s.op(0x00, unit=2, buf=TABLE + 0x20)
+    assert st == 0x21, "Initialize unit 2, 2/2/8: status %02X" % st
+    st, _, _ = await s.op(0x04, unit=2, cyl=1, head=1, sector=7, buf=0x40000, count=512)
+    assert st == 0x21 and s.peek(0x40000, 512) == fat.file_block("hd2.img", 31), "Read unit 2 C1 H1 S7: %02X" % st
+    for cyl, head in ((0, 2), (2, 0)):
+        st, _, _ = await s.op(0x04, unit=2, cyl=cyl, head=head, buf=0x40000, count=512)
+        assert st == 0xE1, "Read unit 2 C%d H%d, outside 2/2/8: status %02X" % (cyl, head, st)
     assert not s.mem.errors, s.mem.errors[0]

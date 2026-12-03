@@ -1,10 +1,11 @@
-// The iSBC 215 role (R2; docs/gateware.md, 215 role): a solid-state 215 for the NRM. The disk is a raw image on the
-// module's microSD; the host sees the 215B's wake-up port, control blocks and functions (i215_ctl.v).
+// The iSBC 215 role (R2; docs/gateware.md, 215 role): a solid-state 215 for the NRM. Its disks are images on the
+// module's microSD, HD0*.img to HD3*.img on a FAT32 card (fat_scan.v); the host sees the 215B's wake-up port,
+// control blocks and functions (i215_ctl.v).
 //   wake-up port: a slave write answered at once (XACK/ drops when IOWC/ rises, B8), from the CPIO's 8088 (the byte
 //     on DAT0-7) or the SPU's 8086 (an odd byte on DAT8-F); any write clears the INT line
 //   bus master: mb_master.v through arbiter.v, release on any request (W18) with CBRQ/ (W23)
 //   INT_LINE (W19) held low from an operation's end (modifier bit 0 clear) to the next wake-up write
-//   serial: a line per operation (oplog.v)
+//   serial: a line per operation and per image found (oplog.v)
 //   LEDs: red until the card is ready, then red while the microSD isn't; green idle, blue while bus master
 // Everything lets go on INIT/ or before the card is ready (card_io.v).
 
@@ -16,8 +17,8 @@ module i215_top #(
     parameter integer BUS16    = 1,         // S2-1: 16-bit data bus
     parameter integer ANY_REQ  = 1,         // W18
     parameter integer CBRQ_OUT = 1,         // W23
-    parameter [31:0] IMAGE_LBA = 32'd0,     // the disk image's first block on the microSD
     // the bench shortens these
+    parameter integer SD_HOLD = 200_000_000,
     parameter integer SD_HALF_SLOW = 125,
     parameter integer SD_INIT_LOOPS = 3000,
     parameter integer SD_RETRY = 50_000_000,
@@ -132,9 +133,17 @@ module i215_top #(
     end
     assign XACK_EN = w_ack && !iowc_pin;
 
-    // ---- the microSD
+    // ---- the microSD: fat_scan.v's while it scans, then the 215's
     wire       sd_start, sd_wr, sd_busy, sd_done, sd_err, sd_ready, sd_rd_stb, sd_cs_n, sd_miso;
     wire [31:0] sd_lba;
+    wire       c_start, c_wr, f_start, scanning, scan_hold, img_stb;
+    wire [31:0] c_lba, f_lba;
+    wire [3:0]  present;
+    wire [127:0] img_base, img_blocks;
+    wire [143:0] img_rec;
+    assign sd_start = scanning ? f_start : c_start;
+    assign sd_wr = !scanning && c_wr;
+    assign sd_lba = scanning ? f_lba : c_lba;
     wire [8:0] sd_idx;
     wire [7:0] sd_rd_byte, sd_wr_byte;
     BB sd_d0 (.I(1'b0),    .T(1'b1), .O(sd_miso), .B(SD_D[0]));
@@ -147,15 +156,23 @@ module i215_top #(
         .sclk(SD_CLK), .mosi(SD_CMD), .miso(sd_miso), .cs_n(sd_cs_n)
     );
 
+    fat_scan #(.HOLD(SD_HOLD)) scan (
+        .clk(clk), .rst(rst), .sd_ready(sd_ready), .start(f_start), .lba(f_lba), .sd_busy(sd_busy), .sd_done(sd_done),
+        .sd_err(sd_err), .idx(sd_idx), .rd_byte(sd_rd_byte), .rd_stb(sd_rd_stb), .busy(scan_hold),
+        .scanning(scanning), .present(present), .base(img_base), .blocks(img_blocks), .log_stb(img_stb),
+        .log_rec(img_rec)
+    );
+
     // ---- the 215
     wire        irq, op_done;
     wire [1:0]  mode;
     wire [127:0] op_rec;
-    i215_ctl #(.WUA(WUA), .IMAGE_LBA(IMAGE_LBA)) ctl (
+    i215_ctl #(.WUA(WUA)) ctl (
         .clk(clk), .stop(stop), .wake(wake), .wake_val(wake_val), .irq(irq), .mode(mode),
+        .hold(scan_hold), .present(present), .img_base(img_base), .img_blocks(img_blocks),
         .bm_req(bm_req), .bm_wr(bm_wr), .bm_wide(bm_wide), .bm_addr(bm_addr), .bm_wdata(bm_wdata), .bm_hold(bm_hold),
         .bm_ack(bm_ack), .bm_cycling(bm_cycling), .bm_rdata(bm_rdata),
-        .sd_start(sd_start), .sd_wr(sd_wr), .sd_lba(sd_lba), .sd_busy(sd_busy), .sd_done(sd_done), .sd_err(sd_err),
+        .sd_start(c_start), .sd_wr(c_wr), .sd_lba(c_lba), .sd_busy(sd_busy), .sd_done(sd_done), .sd_err(sd_err),
         .sd_ready(sd_ready), .sd_idx(sd_idx), .sd_rd_byte(sd_rd_byte), .sd_rd_stb(sd_rd_stb), .sd_wr_byte(sd_wr_byte),
         .op_done(op_done), .op_rec(op_rec)
     );
@@ -163,7 +180,8 @@ module i215_top #(
         if (stop || wake) int_on <= 1'b0;
         else if (irq) int_on <= 1'b1;
 
-    oplog #(.DIV(UART_DIV)) log (.clk(clk), .stb(op_done), .rec(op_rec), .tx(UART_TX));
+    oplog #(.DIV(UART_DIV)) log (.clk(clk), .op_stb(op_done), .op_rec(op_rec), .img_stb(img_stb), .img_rec(img_rec),
+        .tx(UART_TX));
 
     assign {INH1_EN, INH2_EN} = 2'b00;
     assign {BCLK_OUT, CCLK_OUT, BCLK_EN, CCLK_EN} = 4'b0000;

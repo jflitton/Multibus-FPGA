@@ -168,7 +168,7 @@ Applies to every role. Times are at the card's edge connector.
 
 | ID | Requirement | Source |
 |---|---|---|
-| **C1** | Disk images live on the module's microSD, raw, from block 0 (`gateware.md`, 215). | [module]; S4 |
+| **C1** | Disk images live on the module's microSD: files `HD0*.img`–`HD3*.img` on FAT32, units 0–3, or a raw card as unit 0 (`gateware.md`, 215). | [module]; S4 |
 | **C2** | Role and settings (R2.7) are chosen without changing hardware. Mechanism (settings on SD, one bitstream per role, carrier DIP switches): **[open]**. | [proposed] |
 | **C3** | Bitstream updates over the module's USB (iCELink drag-and-drop). A new module is programmed on the bench before it first goes into a system: it ships with a demo bitstream that could drive the bus. | [module] |
 
@@ -193,6 +193,6 @@ Applies to every role. Times are at the card's edge connector.
 | O4 | Which IOPB functions iNDX and the boot ROM issue | R2.4 | answered 2026-12-02 (emulator log, analyzer trace): R2.4 |
 | O5 | P2 pinout and voltages per slot | P1, P4 | Series IV schematics (CPIO), 550 schematics, trace the backplane (SPU, CSU) |
 | O6 | How role and settings are selected | C2 | decide with the gateware |
-| O7 | Raw image vs filesystem on SD; FSM vs soft CPU for the 215 protocol | C1, S4 | answered with the gateware, 2026-12-02: a raw image and a state machine |
+| O7 | Raw image vs filesystem on SD; FSM vs soft CPU for the 215 protocol | C1, S4 | answered with the gateware, 2026-12-02: a raw image and a state machine; image files on FAT32 from 2026-12-03 |
 | O8 | Module fallback if the iCESugar-Pro disappears (Colorlight i5/i9 share the socket but **not** a verified pin map) | S3 | unverified lead: compare the Colorlight boards' pinouts with the iCESugar-Pro's |
 | O9 | CSU's 8741 (104674-001): the host side is read out of the CPIO ROMs (`roles.md`, 2026-11-18). Still to confirm: the map after boot (30000–3FFFF and 60000–CFFFF) | R3 | on the real NRM: check that D0000–DFFFF stops answering after boot |

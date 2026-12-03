@@ -251,9 +251,11 @@ recording after the trigger, cyan once stopped; dark while idle after a test the
 
 ## 215 (R2)
 
-**Status: passes the bench 2026-12-02; not yet run in the NRM.** A command-level 215B, as S4 asks: a state machine,
-no 8089. It answers the wake-up port, runs the host protocol in the 215B firmware's order, and carries out the
-functions the power-up test, the boot ROM and iNDX issue (R2.4) on a raw disk image on the module's microSD (C1). Its
+**Status: runs iNDX in the NRM, 2026-12-03: booted from a raw card, then from `HD0 iNDX boot.img` on a FAT32 card,
+with the power-up test's units 1–3 NOT INSTALLED as on the real 215, and a file written from AEdit read back after a
+reset.** A command-level 215B, as S4 asks: a state machine, no 8089. It answers the wake-up port, runs the
+host protocol in the 215B firmware's order, and carries out the functions the power-up test, the boot ROM and iNDX
+issue (R2.4) on disk images on the module's microSD (C1). Its
 spec is the command-level 215 in the NRM's MAME model, which boots iNDX making the same operations, in the same order,
 as the real 215B ROM does there. Its error paths are checked against the 215B's own firmware (disassembled 2026-12-03;
 addresses below are in it) and the 215 manual. The real 215's trace (analyzer, 2026-12-02) set how it transfers and how
@@ -263,7 +265,8 @@ quickly it must answer. `gateware/build.sh i215` builds it.
 |---|---|
 | `i215/i215_top.v` | the pins (`card_io.v`), the wake-up port, the INT line, the LEDs and the settings (R2.7) |
 | `i215/i215_ctl.v` | the host protocol and the functions, with a 4 KB buffer: one sector, and the board's 2 KB RAM |
-| `i215/oplog.v` | a line per operation on the serial port |
+| `i215/fat_scan.v` | the images on the microSD, each time a card starts: `HD0*.img`–`HD3*.img` on FAT32, or a raw card |
+| `i215/oplog.v` | a line per operation, and per image found, on the serial port |
 | `rtl/mb_master.v` | bus-master cycles, one at a time, through `rtl/arbiter.v` (B10) |
 | `rtl/sd_spi.v` | the microSD in SPI mode: single-block reads and writes |
 
@@ -288,9 +291,9 @@ In the firmware's order:
 
 | Function | What it does |
 |---|---|
-| 00 Initialize | Reads the 8-byte drive table; only its cylinder count matters. With cylinders, it looks for the drive, and units 1–3, which have none, are not ready (D1h–F1h, hard error E), as the firmware posts it (0297h): the power-up test's first round, which then prints NOT INSTALLED. A table of zeros passes any unit without looking: the boot ROM and iNDX send units 1–3 zeros. Actual count CFCE7B45h for unit 0 (`& 3 == 1`, the 215B's mark, R2.5), 8 for the others, either way. About 20 µs: iNDX polls for only 50 µs before falling back to 1.74 s. |
+| 00 Initialize | Reads the 8-byte drive table. With cylinders, it looks for the drive, and a unit with no image is not ready (C1h with the unit, hard error E), as the firmware posts it (0297h): the power-up test's first round, which then prints NOT INSTALLED. A table of zeros passes any unit without looking: the boot ROM and iNDX send units 1–3 zeros. A table with cylinders, heads (fixed plus removable) and sectors sets the unit's geometry. Actual count CFCE7B45h for unit 0 (`& 3 == 1`, the 215B's mark, R2.5), 8 for the others, either way. About 20 µs: iNDX polls for only 50 µs before falling back to 1.74 s. |
 | 01 Transfer Status | 12 bytes, as the manual's Table 3-1: the last error's hard-error word, the soft-error byte, then the failed operation's cylinder, head and sector twice (desired and actual), and retries. |
-| 04 Read, 06 Write | Unit 0, a sector at a time through the buffer; a short last sector is written out with zeros. Units 1–3: not ready. Past the geometry (R2.6): invalid address. |
+| 04 Read, 06 Write | A unit's image, a sector at a time through the buffer; a short last sector is written out with zeros. A unit with no image: not ready. Past the geometry (R2.6) or the image's end: invalid address. |
 | 0E Buffer I/O | The board's 2 KB RAM, 4000–47FFh: the cylinder field is the board address; head FFh into the board, 00h out. |
 | 0F Diagnostic | Done at once. |
 | others | Invalid command, as the firmware's 00B9h. The NRM issues none of them (`roles.md`). |
@@ -317,20 +320,43 @@ SPI mode, SDSC or SDHC: CMD0, CMD8, ACMD41, CMD58 (block or byte addresses), CMD
 for one block each. 400 kHz to start, 25 MHz after; MISO is taken at SCLK's falling edge. With no card it tries again
 every 0.5 s, and the LED stays red.
 
-The image is raw, with no filesystem: block = (cylinder × 5 + head) × 23 + sector, from block 0 (`IMAGE_LBA`). That's
-60,375 blocks (30.9 MB) for `Wini_P35`. Writes go to the card, so keep a copy of the image. To make the card from the
-emulator's CHD of the recovered Priam image:
+Each time a card starts, `fat_scan.v` finds its images before any operation runs; from power-up, operations wait for
+that first scan, or 2 s with no card (`SD_HOLD`).
 
-1. `chdman extractraw -i wini0.chd -o wini0.img` (30,912,000 bytes)
+- **FAT32:** the files `HD0*.img` to `HD3*.img` in the root directory are units 0–3, so the rest of the name can
+  say what the image is: `HD0 iNDX boot.img`. The match is on the 8.3 name FAT keeps beside the long one
+  (`HD0IND~1.IMG`), any case; macOS's `._` files don't match. The card's first partition (type 0Bh or 0Ch) is
+  used, or the whole card if it has no partition table.
+- **One run of clusters:** the 215 reads a file straight off the card, so a fragmented one isn't used (FRAG in the
+  log). A file copied onto a freshly formatted card is one run.
+- **One file a unit:** the first in the directory is used; a second is logged DUP.
+- **Raw:** a card whose block 0 doesn't end in 55AAh is one image, unit 0, from block 0. The NRM's image ends in
+  51D5h, so a card made with `dd` still works.
+
+In an image, block = (cylinder × heads + head) × sectors + sector, with 525 × 5 × 23 (`Wini_P35`) until an
+Initialize's table sets a unit's geometry. That's 60,375 blocks (30.9 MB). The file's size bounds the unit. Writes go
+into the file, so keep a copy. To make a card from the emulator's CHD of the recovered Priam image:
+
+1. `chdman extractraw -i wini0.chd -o "HD0 iNDX boot.img"` (30,912,000 bytes)
 2. `diskutil list`: note the card's disk number, N
-3. `diskutil unmountDisk /dev/diskN`
-4. `sudo dd if=wini0.img of=/dev/rdiskN bs=1m`
+3. `diskutil eraseDisk FAT32 MULTIBUS MBRFormat /dev/diskN`
+4. `cp "HD0 iNDX boot.img" /Volumes/MULTIBUS/`
+5. `diskutil eject /dev/diskN`
 
 ### Serial log
 
-A line per operation at 1 Mbaud on the iCELink's port, in hex: unit, function, modifier, cylinder, head, sector,
-buffer address, count (low 16 bits), status, actual count (low 24 bits). Up to 16 lines wait their turn; more are
-dropped. An Initialize of unit 0:
+1 Mbaud on the iCELink's port. Up to 16 lines wait their turn; more are dropped.
+
+When a card starts, a line per image: the unit, the long name's first 13 characters, the size in blocks (hex), and
+OK (used), FRAG (fragmented), DUP (a second file for the unit), EMPT (empty) or RAW (a raw card). A card with
+neither gets `SD`, then FAT? (not FAT32) or ERR (a read failed):
+
+```
+HD0 HD0 iNDX boot 0000EBD7 OK
+```
+
+Then a line per operation, in hex: unit, function, modifier, cylinder, head, sector, buffer address, count (low 16
+bits), status, actual count (low 24 bits). An Initialize of unit 0:
 
 ```
 0 00 0001 0000 00 00 20BD9 0000 01 CE7B45
@@ -344,7 +370,7 @@ Parameters of `i215_top.v`, fixed at build time until C2 is decided:
 - INT2 (W19);
 - a 16-bit data bus (S2-1);
 - release on any request (W18), with CBRQ/ driven (W23);
-- the image's first block.
+- each unit's geometry until an Initialize sets it: 525 × 5 × 23 (`i215_ctl.v`).
 
 LEDs: red until the card is ready and the microSD has started; then green, and blue while it holds the bus.
 
@@ -385,6 +411,10 @@ models and spec checkers come from the card's earlier microcontroller design.
     and bits after it;
   - a unit with no drive;
   - Read across a track into an odd address, and Write with a short sector, both read back byte for byte;
+  - a FAT32 card: images found in the root directory's second cluster, past a volume label, a deleted entry, a
+    directory, macOS's `._` file and a text file; a second image for a unit and a fragmented one, each logged and
+    not used; each unit reading its own file, Write landing in it, the file's end an invalid address; Initialize's
+    table setting a unit's geometry;
   - Buffer I/O in and out;
   - the serial log's lines.
 - **Checks:**
@@ -415,8 +445,8 @@ nextpnr: the 100 MHz domain closes at −6 (108–120 MHz over five seeds with t
 CBRQ/ and BPRN/ land in their input DDR registers, and the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O
 cells. For
 the roles (Role stubs, below), the three arbitration inputs and four outputs sit in their I/O cells, the inputs with the
-zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell. The 215 role closes at 106 MHz in 2,105
-LUTs (8 %) and 4 block RAMs (2026-12-03).
+zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell. The 215 role closes at 103 MHz in 4,491
+LUTs (18 %) and 4 block RAMs (2026-12-03, with the FAT32 scan).
 
 ### Role stubs (pinout)
 
