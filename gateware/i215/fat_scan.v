@@ -50,11 +50,12 @@ module fat_scan #(
 
     // ---- the first scan's hold
     reg  [27:0] held = 28'd0;
+    reg         waited = 1'b0;           // held has reached HOLD (a flag, not a compare, for timing)
     reg         first = 1'b1, was_ready = 1'b0;
-    assign busy = scanning || first && held != HOLD[27:0];
+    assign busy = scanning || first && !waited;
     always @(posedge clk)
-        if (rst) held <= 28'd0;
-        else if (held != HOLD[27:0]) held <= held + 28'd1;
+        if (rst) begin held <= 28'd0; waited <= HOLD == 0; end
+        else if (!waited) begin held <= held + 28'd1; waited <= held == HOLD[27:0] - 28'd1; end
 
     // ---- what streams in while scanning, by phase
     reg  [1:0]   phase = P_BOOT;
@@ -123,6 +124,7 @@ module fat_scan #(
     reg  [103:0] lfn = 104'd0;
     reg          lfn_ok = 1'b0, dir_end = 1'b0;
     reg  [7:0]   sec = 8'd0;                 // sector of the cluster
+    reg          sec_last = 1'b0;            // sec is the cluster's last: a clock behind sec, for timing
     reg  [31:0]  nxt = 32'd0;
     function [7:0] eb(input [255:0] e, input integer i);
         eb = e[255 - 8 * i -: 8];
@@ -183,6 +185,7 @@ module fat_scan #(
         n_stb <= 1'b0;
         was_ready <= sd_ready;
         w_more <= w_sec != w_end;
+        sec_last <= sec + 8'd1 == spc;
         w_found <= found[u]; w_empty <= sz[u] == 32'd0; w_c0 <= c0[u]; w_sz <= sz[u]; w_lab <= lab[u];
         // a FAT entry of the chain being walked: one run, ending at the file's last cluster
         fe_go <= 1'b0;
@@ -253,7 +256,7 @@ module fat_scan #(
             // the root directory, a sector at a time, cluster by cluster through the FAT
             S_DIRB: rd(clus_lba + {24'd0, sec}, P_DIR, S_DIRD);
             S_DIRD: if (dir_end) begin u <= 2'd0; st <= S_WU; end
-                    else if (sec + 8'd1 != spc) begin sec <= sec + 8'd1; st <= S_DIRB; end
+                    else if (!sec_last) begin sec <= sec + 8'd1; st <= S_DIRB; end
                     else begin sec <= 8'd0; rd(fat_lba + {7'd0, clus[31:7]}, P_NEXT, S_NEXTD); end
             S_NEXTD: if (nxt[27:0] < 28'd2 || nxt[27:0] >= 28'hFFFFFF8) begin u <= 2'd0; st <= S_WU; end
                      else begin clus <= nxt; cl(nxt, S_DIRB); end

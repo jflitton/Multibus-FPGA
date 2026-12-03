@@ -108,7 +108,7 @@ module analyzer_top #(
     sdram #(.COLS(SDRAM_COLS), .INIT_CLOCKS(SDRAM_INIT)) sd (
         .clk(clk), .clk_sdram(clk_sdram), .rst(rst), .reinit(lk_mt_go), .ready(sd_ready),
         .req_valid(sd_req_valid), .req_ready(sd_req_ready), .req_we(sd_req_we), .req_addr(sd_req_addr),
-        .req_wdata(sd_req_wdata), .rd_valid(sd_rd_valid), .rd_data(sd_rd_data),
+        .req_wdata(sd_req_wdata), .req_be(16'hFFFF), .rd_valid(sd_rd_valid), .rd_data(sd_rd_data),
         .SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_CS_N(SDRAM_CS_N), .SDRAM_RAS_N(SDRAM_RAS_N),
         .SDRAM_CAS_N(SDRAM_CAS_N), .SDRAM_WE_N(SDRAM_WE_N), .SDRAM_A(SDRAM_A), .SDRAM_BA(SDRAM_BA),
         .SDRAM_DQM(SDRAM_DQM), .SDRAM_DQ(SDRAM_DQ)

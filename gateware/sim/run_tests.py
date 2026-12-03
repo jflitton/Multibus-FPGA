@@ -27,7 +27,7 @@ BENCHES = {  # bench: (top level, sources, cocotb module, defines)
     "tb_card": ("tb_card", RTL + sorted((GATEWARE / "analyzer").glob("*.v")) +
                 [HERE / f for f in ("ecp5.v", "parts.v", "is42s16.v", "carrier.v", "tb_card.v")], "bench_card", {}),
     "tb_215": ("tb_card", RTL + sorted((GATEWARE / "i215").glob("*.v")) +
-               [HERE / f for f in ("ecp5.v", "parts.v", "carrier.v", "tb_card.v")], "bench_215", {"ROLE_215": 1}),
+               [HERE / f for f in ("ecp5.v", "parts.v", "is42s16.v", "carrier.v", "tb_card.v")], "bench_215", {"ROLE_215": 1}),
     "tb_sdram": ("tb_sdram", RTL + [HERE / f for f in ("ecp5.v", "is42s16.v", "tb_sdram.v")], "bench_sdram", {}),
     "tb_uart": ("tb_uart", [GATEWARE / "rtl" / "uart.v", HERE / "tb_uart.v"], "bench_uart", {}),
 }
@@ -36,7 +36,7 @@ sys.path.insert(0, str(HERE))
 
 CARD_TESTS = ["power_up_test", "inputs_test", "init_from_bus_test", "sdram_test", "capture_test", "link_test",
               "arm_test", "phase_test", "stuck_test"]  # bench_card.py's
-I215_TESTS = ["ops_test", "data_test", "fat_test"]  # bench_215.py's
+I215_TESTS = ["ops_test", "data_test", "fat_test", "csu_test"]  # bench_215.py's
 _runners: dict = {}
 
 

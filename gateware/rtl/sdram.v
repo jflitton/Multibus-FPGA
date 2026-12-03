@@ -14,6 +14,10 @@
 // The data enable is a single register in the fabric, so it turns on a clock before the first WRITE and off two
 // clocks after the last, which leaves its timing slack.
 //
+// BYTE_EN 1 (the CSU, R3) adds req_be, a write enable per byte of a write block (bit 2k word k's low byte): each
+// WRITE's DQM is the inverse of its word's two bits, and DQM leaves from I/O registers with the command, so it lines
+// up with its WRITE. Reads keep DQM low. BYTE_EN 0 (the analyzer) ignores req_be: DQM from the fabric, as before.
+//
 // `reinit` runs the power-up sequence again without its 200 µs wait: precharge all, eight refreshes, the mode
 // register. memtest.v's run from the host starts with it, so an SDRAM that took a bad command while its clock's
 // phase was being swept (docs/gateware.md, Clock phase) starts clean. It waits for the block being issued, the
@@ -25,7 +29,8 @@ module sdram #(
     parameter integer COLS        = 512,                       // the part fitted: 512 or 1024 columns
     parameter integer AW          = (COLS == 1024) ? 22 : 21,  // block address bits, from COLS
     parameter integer INIT_CLOCKS = 20100,                     // NOPs at power-up: 201 µs
-    parameter integer RD_LAT      = 4                          // CAS latency 3, + 1 for the input register
+    parameter integer RD_LAT      = 4,                         // CAS latency 3, + 1 for the input register
+    parameter integer BYTE_EN     = 0                          // 1: req_be masks a write block's bytes
 ) (
     input  wire          clk,
     input  wire          clk_sdram,  // clk, 262.5° later (pll.v)
@@ -38,6 +43,7 @@ module sdram #(
     input  wire          req_we,
     input  wire [AW-1:0] req_addr,
     input  wire [127:0]  req_wdata,
+    input  wire [15:0]   req_be,     // BYTE_EN: 1 = write the byte
     output reg           rd_valid = 1'b0,
     output reg  [127:0]  rd_data = 128'd0,
 
@@ -66,6 +72,7 @@ module sdram #(
     reg [15:0] dq_o = 16'd0;
     reg        dq_t = 1'b1;    // 1 = DQ not driven
     reg        dqm = 1'b1;     // high until the mode register is set, as ISSI's power-up asks
+    reg [1:0]  dqm_w = 2'b00;  // BYTE_EN: a WRITE's masked bytes, with its command
     wire [15:0] dq_iq;         // the input registers
 
     // Pins
@@ -90,13 +97,22 @@ module sdram #(
         end
     endgenerate
     assign SDRAM_CKE = 1'b1;
-    assign SDRAM_DQM = {2{dqm}};
+    generate
+        if (BYTE_EN) begin : g_dqm
+            for (i = 0; i < 2; i = i + 1) begin : g_b
+                OFS1P3BX r (.SCLK(clk), .SP(1'b1), .PD(1'b0), .D(dqm || dqm_w[i]), .Q(SDRAM_DQM[i]));
+            end
+        end else begin : g_dqm
+            assign SDRAM_DQM = {2{dqm}};
+        end
+    endgenerate
 
     // The block waiting, split
     reg           n_valid = 1'b0;
     reg           n_we = 1'b0;
     reg [AW-1:0]  n_addr = 0;
     reg [127:0]   n_wdata = 128'd0;
+    reg [15:0]    n_be = 16'hFFFF;
     wire [12:0]   q_row  = n_addr[AW-1 -: 13];
     wire [1:0]    q_bank = n_addr[CB-3 +: 2];
     wire [CB-4:0] q_col  = n_addr[CB-4:0];
@@ -121,15 +137,20 @@ module sdram #(
     reg           bwe = 1'b0;
     reg [CB-4:0]  bcol = 0;
     reg [127:0]   wbuf = 128'd0;
+    reg [15:0]    wbe = 16'hFFFF;
     reg [RD_LAT+1:0] rv = 0, rl = 0;   // a READ's word, and its block's last, on its way back
     reg [127:0]   rbuf = 128'd0;
 
-    wire hit = open && q_row == open_row && q_bank == open_bank;
+    // The waiting block is in the open row: the compare is made as the block comes in (or the row opens for it),
+    // so `take` and its fanout don't wait on it
+    reg  match = 1'b0;
+    wire hit = open && match;
     wire take = n_valid && ready && !ref_pend && !re_pend && hit && (!n_we || rtw == 3'd0) &&
                 (busy ? wi == 3'd7 : wait_n == 3'd0);
 
     always @(posedge clk) begin
         cmd <= C_NOP;
+        dqm_w <= 2'b00;
         rd_valid <= 1'b0;
         rv <= {rv[RD_LAT:0], 1'b0};
         rl <= {rl[RD_LAT:0], 1'b0};
@@ -145,10 +166,12 @@ module sdram #(
         end
 
         if (req_valid && req_ready) begin
+            match <= req_addr[AW-1 -: 13] == open_row && req_addr[CB-3 +: 2] == open_bank;
             n_valid <= 1'b1;
             n_we <= req_we;
             n_addr <= req_addr;
             n_wdata <= req_wdata;
+            n_be <= BYTE_EN ? req_be : 16'hFFFF;
         end
 
         if (reinit) re_pend <= 1'b1;
@@ -184,6 +207,8 @@ module sdram #(
                 ba <= open_bank;
                 dq_o <= wbuf[15:0];
                 wbuf <= {16'd0, wbuf[127:16]};
+                if (bwe) dqm_w <= ~wbe[1:0];
+                wbe <= {2'b11, wbe[15:2]};
                 wi <= wi + 3'd1;
                 if (bwe)
                     pre_gap <= T_WR - 1;
@@ -208,7 +233,7 @@ module sdram #(
                     cmd <= C_REF; ref_pend <= 1'b0; wait_n <= T_RC - 1;
                 end else begin
                     cmd <= C_ACT; a <= q_row; ba <= q_bank;
-                    open <= 1'b1; open_row <= q_row; open_bank <= q_bank;
+                    open <= 1'b1; open_row <= q_row; open_bank <= q_bank; match <= 1'b1;
                     wait_n <= T_RCD - 1; tras <= T_RAS - 1;
                 end
             end
@@ -218,7 +243,7 @@ module sdram #(
                 busy <= 1'b1;
                 bwe <= n_we;
                 bcol <= q_col;
-                if (n_we) wbuf <= n_wdata;
+                if (n_we) begin wbuf <= n_wdata; wbe <= n_be; end
             end
 
             // The data enable: on from the clock a write block is taken, off two clocks after its last WRITE

@@ -20,11 +20,11 @@ exactly what's built. Bitstreams load by drag-and-drop onto the iCELink drive (C
 | `gateware/analyzer/` | the analyzer's top level, capture, statistics and host link; `analyzer.py`, the host tool |
 | `gateware/sim/` | the cocotb bench (V1) |
 | `gateware/module-pins.csv` | the module's own pins: 25 MHz clock, RGB LED, iCELink serial, SDRAM (from Muse Lab's v1.3 schematic and demo constraints, which match LiteX's platform file for the module); microSD (from LiteX's platform file; none of its six balls is a carrier pin, and a card answers on CLK, CMD, DAT0 and DAT3: `sdtest`) |
-| `gateware/i215/` | the 215 role: its top level, the host protocol and the operation log (215) |
+| `gateware/i215/` | the 215 role: its top level, the host protocol and the operation log (215); with it, the CSU role (CSU) |
 | `gateware/stub_215/`, `gateware/stub_mem/` | build checks of the 215's and the CSU's pin use (Verification, Role stubs) |
 | `gateware/sdtest/` | the microSD's pins on the module: a card's reset command (CMD0) in SPI mode every half second, its answer on the LED and the serial port (Bring-up) |
 | `gateware/pins.py` | writes the constraint file from both CSVs, so a pin swap in `fpga-pins.csv` reaches every build |
-| `gateware/build.sh` | synthesis, place and route, timing report, bitstream, for one top level; fails on a signal with two drivers or any nextpnr warning |
+| `gateware/build.sh` | synthesis, place and route, timing report, bitstream, for one top level and its parameters (`build.sh i215 CSU=1`); fails on a signal with two drivers or any nextpnr warning |
 
 ### Clock
 
@@ -74,8 +74,15 @@ delay (`DELAYG`, `SCLK_ZEROHOLD`): what an 8289 does inside. Written as a fallin
 logic in the clock path (checked 2026-11-25; an inverter written outside the register puts a LUT in the clock path).
 A pin with this register feeds nothing else: nextpnr can't also route it, delayed or not, to the fabric. So the
 roles have it, and the analyzer, which needs these lines at 5 ns, doesn't (`bus_in.v`'s ARB_DDR 0 hands a master's
-three pins over). `rtl/arbiter.v`, first written for `stub_215`, is the roles' copy: BREQ_N, REQ, BUSY_EN and CBRQ_EN move from I/O-cell
-registers on the same edge, so each follows it by the I/O register's clock-to-out (B11).
+three pins over). `rtl/arbiter.v`, first written for `stub_215`, is the roles' copy: BREQ_N, REQ and CBRQ_EN move from I/O-cell
+registers on the same edge, so each follows it by the I/O register's clock-to-out (B11). The bus is taken on what that
+edge sampled, as an 8289 takes it, and BUSY_EN moves from an I/O-cell register on BCLK/'s rising edge, half a period
+later: 52 ns on the NRM, so BUSY/ is down about 70 ns after the edge (B11's limit) and well before the next edge's
+25 ns setup. Until 2026-12-03 BUSY_EN moved at the next falling edge, deciding on samples a period old: a
+higher-priority master that asked at the edge between saw BUSY/ still high and took the bus as well (found by the CSU
+bench). The arbiter also gives the role `asked`, another master's CBRQ/ (its own left out) or BPRN/ high, in the
+system clock: with ARB_DDR 0 nothing else sees those pins, and the role holding the bus between cycles lets go on it
+(B13).
 
 ### SDRAM
 
@@ -92,8 +99,9 @@ entries are the reference for the I/O registers, the read latency and the timing
   or WRITEs on consecutive clocks (burst length 1), and the next block in the same row and direction follows without a
   gap, so a run goes at the full 200 MB/s. One row is open at a time; a block in another row closes it and opens
   that one, about 6 clocks. Addresses run {row, bank, column}, so a run through memory goes through all four banks of
-  one row number before the next. Reads come back in order. The analyzer needs only runs; random access comes with
-  the role that needs it (R3).
+  one row number before the next. Reads come back in order. The analyzer needs only runs. The CSU (R3) reads and
+  writes single words a block at a time: BYTE_EN adds a write enable per byte of a block, each WRITE's DQM its word's
+  two bits inverted, from I/O registers with the command (the analyzer's build keeps DQM in the fabric, as before).
 - **Refresh:** every 7.6 µs, between blocks; it closes the row.
 - **Pins:** every command, address and data bit leaves from a register in its pin's I/O cell, and the read data
   enters one. The data enable can't: one register driving 16 pins doesn't pack. It turns on a clock before the first
@@ -268,6 +276,7 @@ quickly it must answer. `gateware/build.sh i215` builds it.
 | `i215/i215_ctl.v` | the host protocol and the functions, with a 4 KB buffer: one sector, and the board's 2 KB RAM |
 | `i215/fat_scan.v` | the images on the microSD, each time a card starts: `HD0*.img`–`HD3*.img` on FAT32, or a raw card |
 | `i215/oplog.v` | a line per operation, and per image found, on the serial port |
+| `i215/csu.v`, `i215/bm_route.v` | the CSU role beside it (CSU), and the router sending the 215's transfers into the CSU's map to it instead of the bus |
 | `rtl/mb_master.v` | bus-master cycles, one at a time, through `rtl/arbiter.v` (B10) |
 | `rtl/sd_spi.v` | the microSD in SPI mode: single-block reads and writes |
 
@@ -309,12 +318,13 @@ plus 652 µs a sector.
 ### Bus master (B6, B7, R2.8)
 
 `mb_master.v` asks the arbiter for the bus. It waits 80 ns after taking BUSY/ (R2.8), sets MASTER, and drives the A
-sides a clock later. Each cycle: address, BHEN/ and write data 60 ns before the command; the command until XACK/ and at
-least 100 ns; 60 ns after it; XACK/ seen high and 100 ns before the next command; no XACK/ in 1 ms ends the cycle (B7).
+sides a clock later. Each cycle: address, BHEN/ and write data 60 ns before the command; the command until a clock
+after XACK/ and at least 110 ns; 60 ns after it; XACK/ seen high and 100 ns before the next command; no XACK/ in 1 ms ends the cycle (B7).
 
 Transfers are made as the real 215 makes them: a word at an even address with BHEN/ low; a byte, even or odd, on
 DAT0–7 with BHEN/ high; a word at an odd address as two bytes. Between the cycles of a run it keeps the bus until
-another master asserts CBRQ/ (W18, any request). It lets go while it waits on the semaphore or the microSD.
+another master asks for it: CBRQ/ (W18, any request) or BPRN/ high, through the arbiter's `asked` (before 2026-12-03 it
+saw neither and kept the bus for a whole run). It lets go while it waits on the semaphore or the microSD.
 
 ### microSD (C1)
 
@@ -376,6 +386,32 @@ Parameters of `i215_top.v`, fixed at build time until C2 is decided:
 
 LEDs: red until the card is ready and the microSD has started; then green, and blue while it holds the bus.
 
+## CSU (R3)
+
+**Status: on the bench, 2026-12-03.** The NRM's Central Storage Unit, in the 215 role's bitstream: 512 KB in the
+module's SDRAM behind the board's page map, and its 8741 as the CPIO's ROMs use it (the power-up test's 0951–0A67,
+the boot ROM's F800:07D7–08C2; nothing else uses its ports) and as the real board answered on the analyzer
+(2026-12-03). `CSU` on `i215_top` picks it: 0 none (an NRM with its CSU; the default), 1 the NRM's (`build.sh i215
+CSU=1`, for an NRM without its CSU), 2 a test beside the real one (port 90h, 64 KB at E0000–EFFFF).
+
+- **Map:** 128 pages of 8 KB over the 1 MB bus, each unmapped or on one of 64 physical pages. After INIT/: bus pages
+  30h–6Fh on physical pages 0–3Fh, 60000–DFFFF, as the real board answers before the ROMs program it. A20–A23 aren't
+  decoded (the NRM doesn't drive them, and the boot ROM programs all 16 megabytes alike).
+- **8741** (status and command at 60h, result and parameter at 61h): status bit 0 low = a result waiting, bit 1 high
+  = it takes a byte, bit 2 high = ready for a command, bit 3 low = the last byte written was a command, bits 4–7
+  high; idle FFh, F3h after 88h, FBh after each parameter, as traced. 00h drops any parameters owed and the result;
+  0Dh gives the result 08h (the power-up test's PASSED); 88h with five parameters (megabyte, first bus page, count,
+  0 map / 1 unmap, first physical page) is the boot ROM's map change, applied a page a clock, bits 1–2 low for that
+  microsecond. The boot ROM's 16 pairs leave 30000–3FFFF on physical pages 38h–3Fh and D0000–DFFFF unmapped
+  (confirmed on the real board).
+- **Memory cycles:** on a mapped page with no INH1/ or INH2/: one SDRAM block, the word picked or the bytes written
+  (byte steering, B9: an 8-bit master's odd byte on DAT0–7), then XACK/; a write's XACK/ when the SDRAM takes the
+  block, which keeps order. About 300 ns (the real board: 490). I/O cycles answer three clocks after they're seen.
+  XACK/, DAT_DIR and the data drive drop straight from the command and inhibit pins, as `stub_mem`'s.
+- **The 215's transfers** into the map go to the CSU directly (`bm_route.v`), with no bus cycle; a word at an odd
+  address goes as two bytes, each routed by its own page, so a buffer running from 3FFFF into the SPU's 40000 splits
+  right. The bus slave goes first at the SDRAM.
+
 ## Verification
 
 ### Bench (V1)
@@ -418,7 +454,13 @@ models and spec checkers come from the card's earlier microcontroller design.
     not used; each unit reading its own file, Write landing in it, the file's end an invalid address; Initialize's
     table setting a unit's geometry; Format filling one track with the pattern and nothing else;
   - Buffer I/O in and out;
-  - the serial log's lines.
+  - the serial log's lines;
+  - the CSU (built with CSU 1, the memory board below 30000 and at 40000–5FFFF): the 8741 idle, the power-up test's
+    00h and 0Dh with the result to 8- and 16-bit masters; bytes and words through the power-on map for both kinds of
+    master, and nothing answering outside it; the boot ROM's map change polled as it polls, each status as traced,
+    after which 30000 holds what was written at D0000 and D0000 doesn't answer; the 215 reading into the CSU across
+    3FFFF into the bus board, reading wholly into it and writing from it while the host reads the CSU meanwhile; INIT/
+    bringing back the power-on map with the data kept; XACK/ under 1 µs; the SDRAM model's rules kept.
 - **Checks:**
   - every cycle the masters ran is in the trace, every field right and times within a sample; every edge of the
     event lines is an event, with BUSY/, CBRQ/ and BPRN/'s place after BCLK/ to a sample; cycles that break the rules
@@ -447,8 +489,14 @@ nextpnr: the 100 MHz domain closes at −6 (108–120 MHz over five seeds with t
 CBRQ/ and BPRN/ land in their input DDR registers, and the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O
 cells. For
 the roles (Role stubs, below), the three arbitration inputs and four outputs sit in their I/O cells, the inputs with the
-zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell. The 215 role closes at 104 MHz in 4,762
-LUTs (19 %) and 4 block RAMs (2026-12-03, with the FAT32 scan and Format).
+zero-hold delay, all clocked from BCLK/'s dedicated route: inverted in the cell, except BUSY_EN's, on the rising edge.
+The 215 role closes at 104 MHz in 4,762 LUTs (19 %) and 4 block RAMs (2026-12-03, with the FAT32 scan and Format).
+With the CSU (CSU 1) it closes at 100.7–103.9 MHz over six seeds in about 5,700 LUTs (23 %), the SDRAM's registers in
+their I/O cells as the analyzer's. It got there by taking long compares and wide enables out of the 100 MHz paths
+(the CSU's address decode a clock early, `fat_scan`'s last-sector and power-up waits as flags, the SDRAM's row match
+made as a block comes in, `mb_master` ending a command a clock after XACK/, a registered `stop`); the paths left are
+spread through the 215's control logic, so another change may land a build short: `SEED=n gateware/build.sh ...`
+places it again.
 
 ### Role stubs (pinout)
 

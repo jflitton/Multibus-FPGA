@@ -191,16 +191,35 @@ module tb_card;
     assign (highz1, weak0) EXP30 = 1'b0;
 
 `ifdef ROLE_215
-    // The 215 role (ROLE_215): the microSD in SPI mode is bench_215.py's (mc_*: its DAT0 on mc_miso while it drives it;
-    // the card's pull-ups otherwise); start-up at 25 MHz instead of 400 kHz, the serial port at 25 Mbaud.
+    // The 215 role (ROLE_215) with the NRM's CSU (CSU 1): the microSD in SPI mode is bench_215.py's (mc_*: its DAT0 on
+    // mc_miso while it drives it; the card's pull-ups otherwise); start-up at 25 MHz instead of 400 kHz, the serial
+    // port at 25 Mbaud, 20 us of SDRAM power-up instead of 200.
     wire UART_TX, LED_R, LED_G, LED_B, SD_CLK, SD_CMD;
+    wire SDRAM_CLK, SDRAM_CKE, SDRAM_CS_N, SDRAM_RAS_N, SDRAM_CAS_N, SDRAM_WE_N;
+    wire [12:0] SDRAM_A;
+    wire [1:0] SDRAM_BA, SDRAM_DQM;
+    wire [15:0] SDRAM_DQ;
+    wire sd_clk, sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n;
+    wire [12:0] sd_a;
+    wire [1:0] sd_ba, sd_dqm;
+    assign #0.2 {sd_clk, sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_a, sd_ba, sd_dqm} =
+        {SDRAM_CLK, SDRAM_CKE, SDRAM_CS_N, SDRAM_RAS_N, SDRAM_CAS_N, SDRAM_WE_N, SDRAM_A, SDRAM_BA, SDRAM_DQM};
+    is42s16 #(.COLS(512), .T_INIT(20000.0)) sdram (
+        .CLK(sd_clk), .CKE(sd_cke), .CS_N(sd_cs_n), .RAS_N(sd_ras_n), .CAS_N(sd_cas_n), .WE_N(sd_we_n),
+        .A(sd_a), .BA(sd_ba), .DQM(sd_dqm), .DQ(SDRAM_DQ)
+    );
+    integer dq_clash = 0;
+    always @(fpga.sdr.dq_t or sdram.drv) if (!fpga.sdr.dq_t && sdram.drv) dq_clash = dq_clash + 1;
     tri1 [3:0] SD_D;
     reg mc_miso = 1'b1, mc_miso_oe = 1'b0;
     assign SD_D[0] = mc_miso_oe ? mc_miso : 1'bz;
     wire mc_cs_n = SD_D[3], mc_mosi = SD_CMD;
-    i215_top #(.SD_HALF_SLOW(2), .SD_INIT_LOOPS(20), .SD_RETRY(20000), .UART_DIV(4)) fpga (
+    i215_top #(.CSU(1), .SD_HALF_SLOW(2), .SD_INIT_LOOPS(20), .SD_RETRY(20000), .UART_DIV(4), .SDRAM_INIT(2010)) fpga (
         .CLK25(clk25), .LED_R(LED_R), .LED_G(LED_G), .LED_B(LED_B), .UART_TX(UART_TX), .UART_RX(1'b1),
         .SD_CLK(SD_CLK), .SD_CMD(SD_CMD), .SD_D(SD_D),
+        .SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_CS_N(SDRAM_CS_N), .SDRAM_RAS_N(SDRAM_RAS_N),
+        .SDRAM_CAS_N(SDRAM_CAS_N), .SDRAM_WE_N(SDRAM_WE_N), .SDRAM_A(SDRAM_A), .SDRAM_BA(SDRAM_BA),
+        .SDRAM_DQM(SDRAM_DQM), .SDRAM_DQ(SDRAM_DQ),
         .A({A23, A22, A21, A20, A19, A18, A17, A16, A15, A14, A13, A12, A11, A10, A9, A8, A7, A6, A5, A4, A3, A2, A1, A0}),
         .D({D15, D14, D13, D12, D11, D10, D9, D8, D7, D6, D5, D4, D3, D2, D1, D0}),
         .BHEN(BHEN), .LOCK(LOCK), .INTA(INTA), .MRDC(MRDC), .MWTC(MWTC), .IORC(IORC), .IOWC(IOWC),

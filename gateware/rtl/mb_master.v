@@ -1,7 +1,7 @@
 // A role's bus-master cycles (docs/gateware.md, 215 role): one memory read or write at a time, through the
 // arbiter (arbiter.v), with the stub's timing (stub_215_top.v), B6 and B7:
-//   address, BHEN/ and write data out 6 clocks before the command (tAS, tDS >= 50 ns); the command until XACK/ and at
-//   least 10 clocks (tCMD); 6 clocks after it (tAH, tDHW); XACK/ seen high and 10 clocks before the next (tCSEP);
+//   address, BHEN/ and write data out 6 clocks before the command (tAS, tDS >= 50 ns); the command until a clock after
+//   XACK/ and at least 11 clocks (tCMD); 6 clocks after it (tAH, tDHW); XACK/ seen high and 10 clocks before the next (tCSEP);
 //   1 ms with no XACK/ ends the cycle (B7) and flags it.
 // Transfers as the real 215 makes them (its analyzer trace, 2026-12-02): a word at an even address with BHEN/ low; a
 // byte, even or odd, on DAT0-7 with BHEN/ high (a 16-bit slave's swap buffer takes an odd one there). A word at an
@@ -49,6 +49,7 @@ module mb_master #(
     reg [3:0]  st = IDLE;
     reg [16:0] n = 17'd0;
     reg        split = 1'b0, second = 1'b0, to = 1'b0;
+    reg        fin = 1'b0, fin_to = 1'b0;  // CMD: XACK/ seen (or 1 ms gone), acted on a clock later (timing)
     reg [7:0]  lo = 8'd0;
     wire       w16 = wide && BUS16 != 0;
     assign cycling = st >= CYC && st <= NEXT;
@@ -58,7 +59,7 @@ module mb_master #(
         ack <= 1'b0;
         if (stop) begin
             st <= IDLE; want <= 1'b0; master <= 1'b0; oe <= 1'b0; d_dir <= 1'b0; d_oe <= 1'b0;
-            mrdc_out <= 1'b0; mwtc_out <= 1'b0;
+            mrdc_out <= 1'b0; mwtc_out <= 1'b0; fin <= 1'b0;
         end else case (st)
             IDLE: if (req) begin want <= 1'b1; st <= ASK; end
             ASK:  if (!req) begin want <= 1'b0; st <= REL; end
@@ -79,8 +80,13 @@ module mb_master #(
                 if (wr) mwtc_out <= 1'b1; else mrdc_out <= 1'b1;
                 n <= 17'd0; st <= CMD;
             end
-            CMD: if (xack && n >= 17'd10 || n == 17'd99_999) begin       // tCMD >= 100 ns; 1 ms (B7)
-                if (!xack) to <= 1'b1;
+            CMD: if (!fin) begin
+                if (xack && n >= 17'd10 || n == 17'd99_999) begin         // tCMD >= 100 ns; 1 ms (B7)
+                    fin <= 1'b1; fin_to <= !xack;
+                end
+            end else begin                                                // the slave still holds XACK/ and data
+                fin <= 1'b0;
+                if (fin_to) to <= 1'b1;
                 if (second) rdata <= {dat[7:0], lo};
                 else if (split) lo <= dat[7:0];
                 else rdata <= bhen_out ? dat : {8'h00, dat[7:0]};

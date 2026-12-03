@@ -7,8 +7,8 @@
 // Storage: SLOTS rows per bank, row r in slot r % SLOTS. 29 gives rows 0 and every 2^k their own (memtest's
 // address walk). Opening a row whose slot holds another row's data loses that data, and `evictions` counts it.
 //
-// DQM's setup and hold are checked at the edges that move data, the only ones where it does anything: sdram.v
-// drives it from the fabric, high through power-up and low after, changing once, among NOPs.
+// DQM's setup and hold are checked at the edges that move data, the only ones where it does anything. On a WRITE it
+// masks bytes (DQM[1] the high byte); on a READ it must be low (its output masking isn't modelled).
 //
 // `errors` counts broken rules, `violations` setup and hold misses; the bench wants both 0. Messages say which.
 
@@ -160,7 +160,8 @@ module is42s16 #(
                     if (!active[b]) error("READ or WRITE to a closed bank");
                     else if (now - t_act[b] < T_RCD) error("READ or WRITE within tRCD of ACTIVE");
                     if (A[10]) error("auto-precharge (not modelled)");
-                    if (DQM !== 2'b00) error("DQM set on a READ or WRITE (not modelled)");
+                    if (c == C_RD && DQM !== 2'b00) error("DQM set on a READ (not modelled)");
+                    if (c == C_WR && ^DQM === 1'bx) error("DQM not 0 or 1 on a WRITE");
                     if (((A & 13'h1BFF) >> CB) != 0) error("column address above the part's columns");
                     idx = (b * SLOTS + row[b] % SLOTS) * COLS + A[CB-1:0];
                     if (c == C_RD) begin
@@ -169,8 +170,10 @@ module is42s16 #(
                         reads = reads + 1;
                     end else begin
                         if (drv) error("WRITE while the SDRAM drives DQ");
-                        if (^DQ === 1'bx) error("WRITE data not 0 or 1");
-                        mem[idx] = DQ;
+                        if (!DQM[0] && ^DQ[7:0] === 1'bx || !DQM[1] && ^DQ[15:8] === 1'bx)
+                            error("WRITE data not 0 or 1");
+                        if (!DQM[0]) mem[idx][7:0] = DQ[7:0];
+                        if (!DQM[1]) mem[idx][15:8] = DQ[15:8];
                         t_wr[b] = now;
                         writes = writes + 1;
                     end

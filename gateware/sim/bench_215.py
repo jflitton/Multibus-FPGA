@@ -11,8 +11,11 @@ follow the MAME model that boots iNDX (nrm-mame's isbc215_cmd.cpp), the 215B's f
   - data: Read across a track into an odd buffer address, Write with a short last sector, both read back, and Buffer
     I/O in and out;
   - fat: images as HD0*.img to HD3*.img files on a FAT32 card (Fat32): the scan's choices and log lines, each unit
-    reading and writing its own file, its bounds, and geometry from Initialize's table.
-The first two use a raw card (block 0 doesn't end in 55AAh), which is unit 0.
+    reading and writing its own file, its bounds, and geometry from Initialize's table;
+  - csu: the CSU role beside the 215 (tb_card.v builds it with CSU 1; the memory board then sits below 60000, and in
+    this test below 30000 and at 40000-5FFFF): the 8741, the map, memory for 8- and 16-bit masters, and the 215's own
+    transfers into the map.
+The first two and the last use a raw card (block 0 doesn't end in 55AAh), which is unit 0.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ import bus_agents as ba
 NS = ba.NS
 WUA = 0x2063
 WUB = WUA * 16
-MEM = (0x20000, 0x80000)
+MEM = (0x20000, 0x60000)                      # below the CSU role's 60000-DFFFF
 CYLS, HEADS, SECTORS = 525, 5, 23
 CCB, CIB, IOPB = 0x20A98, 0x20AC8, 0x20AF8   # as the boot ROM lays them out (20A0:0098, CIB + 4 at 20A0:00CC)
 TABLE = 0x20BD9                               # the boot ROM's drive table, at an odd address
@@ -300,11 +303,11 @@ class Jobs(ba.Work):
 class System:
     """The bus around the card: memory, the host, the microSD."""
 
-    def __init__(self, dut, seed: int = 1, image=None):
+    def __init__(self, dut, seed: int = 1, image=None, mem=MEM):
         self.dut = dut
         self.rng = random.Random(seed)
         self.edges = ba.Edges("random", self.rng)
-        self.mem = ba.Slaves(dut, self.edges, self.rng, MEM, [])
+        self.mem = ba.Slaves(dut, self.edges, self.rng, mem, [])
         self.log: list[ba.Cycle] = []
         self.jobs = Jobs(self.rng)
         self.host = ba.Master(dut, 0, self.jobs, self.edges, ba.Pins(dut), lambda name: self.jobs.q.pop(0), self.log)
@@ -361,6 +364,13 @@ class System:
             await Timer(100, unit="ns")
         assert any(x is c for x in self.log), "the host's wake-up write didn't run"
         assert c.t_xack is not None, "no XACK/ for the wake-up write"
+        return c
+
+    async def cycle(self, kind: str, addr: int, data: bytes = b"", bhen: bool = False, us: float = 50) -> ba.Cycle:
+        """One of the host's cycles: an 8-bit master's (bhen False: a byte on DAT0-7) or a 16-bit master's."""
+        c = ba.Cycle("m0", kind, addr, bhen, data=dict(enumerate(data)))
+        self.jobs.q.append(c)
+        await self.until(lambda: any(x is c for x in self.log[-4:]), us, "the host's %s at %05X" % (kind, addr))
         return c
 
     async def until(self, cond, us: float, what: str) -> float:
@@ -540,16 +550,16 @@ async def data_test(dut):
 
     # Write: 600 bytes, so the second sector is 88 bytes and zeros; then read both back
     data = bytes(rng.randrange(256) for _ in range(600))
-    s.poke(0x60000, data)
+    s.poke(0x50000, data)
     w = lba_of(10, 2, 5)
-    st, actual, _ = await s.op(0x06, mod=0x0000, cyl=10, head=2, sector=5, buf=0x60000, count=600)
+    st, actual, _ = await s.op(0x06, mod=0x0000, cyl=10, head=2, sector=5, buf=0x50000, count=600)
     assert (st, actual) == (0x01, 600), "Write: status %02X actual %d" % (st, actual)
     await s.wake(0)
     assert s.sd.blocks.get(w) == data[:512], "Write: the first sector differs"
     assert s.sd.blocks.get(w + 1) == data[512:] + bytes(424), "Write: the short sector isn't its bytes and zeros"
-    st, actual, _ = await s.op(0x04, cyl=10, head=2, sector=5, buf=0x61000, count=1024)
+    st, actual, _ = await s.op(0x04, cyl=10, head=2, sector=5, buf=0x51000, count=1024)
     assert (st, actual) == (0x01, 1024)
-    assert s.peek(0x61000, 1024) == data + bytes(424), "Write: read back differs"
+    assert s.peek(0x51000, 1024) == data + bytes(424), "Write: read back differs"
 
     # Buffer I/O: 1,536 bytes into the board's RAM at 4000, then out to an odd address
     pattern = bytes([0x55, 0xAA] * 768)
@@ -599,12 +609,12 @@ async def fat_test(dut):
 
     # Write lands in unit 0's file, and reads back
     data = bytes(random.Random(5).randrange(256) for _ in range(512))
-    s.poke(0x60000, data)
-    st, _, _ = await s.op(0x06, unit=0, cyl=1, head=0, sector=0, buf=0x60000, count=512)
+    s.poke(0x50000, data)
+    st, _, _ = await s.op(0x06, unit=0, cyl=1, head=0, sector=0, buf=0x50000, count=512)
     assert st == 0x01, "Write unit 0: status %02X" % st
     assert s.sd.blocks.get(fat.first_block("HD0 iNDX boot.img") + 115) == data, "Write unit 0: not in its file"
-    st, _, _ = await s.op(0x04, unit=0, cyl=1, head=0, sector=0, buf=0x61000, count=512)
-    assert st == 0x01 and s.peek(0x61000, 512) == data, "Write unit 0: read back"
+    st, _, _ = await s.op(0x04, unit=0, cyl=1, head=0, sector=0, buf=0x51000, count=512)
+    assert st == 0x01 and s.peek(0x51000, 512) == data, "Write unit 0: read back"
 
     # Initialize's table sets the unit's geometry: 2 cylinders, 2 heads, 8 sectors over hd2.img's 32 blocks
     s.poke(TABLE + 0x20, bytes([0x02, 0x00, 0x02, 0x00, 0x08, 0x00, 0x02, 0x00]))
@@ -632,4 +642,136 @@ async def fat_test(dut):
     assert st == 0xE1, "Format unit 2 C2, outside 2/2/8: status %02X" % st
     st, _, _ = await s.op(0x02, unit=1, buf=0x50001)
     assert st == 0xD1, "Format unit 1 (no image): status %02X" % st
+    assert not s.mem.errors, s.mem.errors[0]
+
+
+@cocotb.test()
+async def csu_test(dut):
+    """The CSU role (CSU 1): the 8741 as the power-up test and the boot ROM use it, memory through the map for 8- and
+    16-bit masters, the boot ROM's map change, the 215's own transfers into the map (one spanning 3FFFF/40000 into a
+    bus board), the host at the CSU meanwhile, and INIT/ bringing back the power-on map."""
+    s = System(dut, seed=5, mem=[(0x20000, 0x30000), (0x40000, 0x60000)])  # the CPIO's RAM and the SPU's
+    await s.start()
+    await s.until(lambda: lv(dut.fpga.sdram_ready) == "1", 50, "the SDRAM's power-up")
+    xack_ns: list[float] = []
+
+    async def cyc(kind: str, addr: int, data: bytes = b"", bhen: bool = False, answered: bool = True) -> ba.Cycle:
+        c = await s.cycle(kind, addr, data, bhen)
+        if answered:
+            assert c.t_xack is not None, "no XACK/ for the host's %s at %05X" % (kind, addr)
+            xack_ns.append((c.t_xack - c.t_cmd) / NS)
+        else:
+            assert c.t_xack is None, "XACK/ for the host's %s at %05X, which nothing should answer" % (kind, addr)
+        return c
+
+    async def status() -> int:
+        return (await cyc("ir", 0x60)).data[0]
+
+    async def until_status(mask: int, us: float = 20) -> int:
+        for _ in range(int(us)):
+            st = await status()
+            if st & mask:
+                return st
+        raise AssertionError("8741 status bits %02X not set" % mask)
+
+    async def rd_word(addr: int) -> bytes:
+        c = await cyc("mr", addr, bhen=True)
+        return bytes([c.data[0], c.data[1]])
+
+    # the 8741 idle, then the power-up test's exchange: 00h, 0Dh, the result 08h
+    assert await status() == 0xFF, "8741 status after INIT/"
+    assert (await cyc("ir", 0x61)).data[0] == 0xFF, "the result port before any result"
+    await until_status(0x04)
+    await cyc("iw", 0x60, b"\x00")
+    assert await status() == 0xF7, "status after command 00h"
+    await cyc("iw", 0x60, b"\x0d")
+    st = await status()
+    assert st == 0xF6, "status after command 0Dh: %02X (bit 0 low: a result)" % st
+    assert (await cyc("ir", 0x61)).data[0] == 0x08, "0Dh's result (the power-up test's PASSED)"
+    assert await status() == 0xF7, "status after the result was read"
+    await cyc("iw", 0x60, b"\x0d")
+    assert (await cyc("ir", 0x61, bhen=True)).data[0] == 0x08, "the result to a 16-bit master, on DAT8-F"
+
+    # memory in the power-on map (60000-DFFFF): bytes and words, 8- and 16-bit masters
+    await cyc("mw", 0x60000, b"\x11")                  # even byte
+    await cyc("mw", 0x60001, b"\x22")                  # an 8-bit master's odd byte, on DAT0-7
+    await cyc("mw", 0x60002, b"\x33\x44", bhen=True)   # a word
+    await cyc("mw", 0x60004, b"\x66")
+    await cyc("mw", 0x60005, b"\x55", bhen=True)       # a 16-bit master's odd byte, on DAT8-F
+    assert await rd_word(0x60000) == b"\x11\x22"
+    assert (await cyc("mr", 0x60001)).data[0] == 0x22, "an 8-bit master's odd byte read"
+    assert (await cyc("mr", 0x60005, bhen=True)).data[0] == 0x55, "a 16-bit master's odd byte read"
+    assert await rd_word(0x60002) == b"\x33\x44"
+    assert await rd_word(0x60004) == b"\x66\x55"
+    await cyc("mw", 0xD0000, b"\xa5\x5a", bhen=True)   # physical page 38h, which the boot ROM moves to 30000
+    await cyc("mw", 0xDFFFE, b"\xc3\x3c", bhen=True)   # the last word
+    await cyc("mr", 0x30000, answered=False)
+    await cyc("mr", 0xE0000, answered=False)
+    await cyc("ir", 0x62, answered=False)
+
+    # the boot ROM's map change (07FB), polling as it does: 30000-3FFFF onto pages 38h-3Fh, D0000-DFFFF unmapped
+    for i in range(4):
+        for params in ([i, 0x18, 0x08, 0x00, 0x38], [i, 0x68, 0x08, 0x01, 0x38]):
+            await until_status(0x06)
+            await cyc("iw", 0x60, b"\x88")
+            st = await status()
+            assert st == 0xF3, "status after 88h: %02X" % st
+            for k, p in enumerate(params):
+                await until_status(0x02)
+                await cyc("iw", 0x61, bytes([p]))
+                if k < 4:
+                    st = await status()
+                    assert st == 0xFB, "status after 88h's parameter %d: %02X" % (k + 1, st)
+            await until_status(0x04)
+    assert await status() == 0xFF, "status after the map change"
+    assert await rd_word(0x30000) == b"\xa5\x5a", "30000 after the map change: not physical page 38h"
+    assert await rd_word(0x3FFFE) == b"\xc3\x3c", "3FFFE after the map change: not the last word"
+    await cyc("mr", 0xD0000, answered=False)
+    assert await rd_word(0x60000) == b"\x11\x22", "60000 moved"
+
+    # the 215: a Read into the CSU from 3FF01, running on past 40000 into the SPU's memory on the bus
+    await first_attention(s)
+    src = lba_of(2, 0, 3)
+    st, actual, _ = await s.op(0x04, cyl=2, head=0, sector=3, buf=0x3FF01, count=512)
+    assert (st, actual) == (0x01, 512), "Read across 40000: status %02X actual %d" % (st, actual)
+    want = s.sd.block(src)
+    got = bytes([(await cyc("mr", 0x3FF01)).data[0]])  # 3FF00 was never written: the model holds X there
+    got += b"".join([await rd_word(a) for a in range(0x3FF02, 0x40000, 2)])
+    assert got == want[:255], "Read across 40000: the CSU's part differs at %d" % next(
+        i for i in range(255) if got[i] != want[i])
+    assert s.peek(0x40000, 257) == want[255:], "Read across 40000: the bus board's part differs"
+
+    # a Read wholly in the CSU, then a Write from there, with the host at the CSU meanwhile
+    st, actual, _ = await s.op(0x04, cyl=2, head=1, sector=0, buf=0x61000, count=512)
+    assert (st, actual) == (0x01, 512)
+    hammer = {"n": 0, "run": True}
+
+    async def host_at_csu():
+        while hammer["run"]:
+            assert await rd_word(0x60002) == b"\x33\x44", "the host's read during a 215 transfer"
+            hammer["n"] += 1
+    task = cocotb.start_soon(host_at_csu())
+    dst = lba_of(3, 4, 22)
+    st, actual, _ = await s.op(0x06, cyl=3, head=4, sector=22, buf=0x61000, count=512)
+    hammer["run"] = False
+    await task
+    assert (st, actual) == (0x01, 512), "Write from the CSU: status %02X actual %d" % (st, actual)
+    assert s.sd.blocks.get(dst) == s.sd.block(lba_of(2, 1, 0)), "Write from the CSU: the sector differs"
+    assert hammer["n"] > 0, "the host didn't get in during the Write"
+    assert await rd_word(0x61000) == s.sd.block(lba_of(2, 1, 0))[:2], "the Read's data, seen from the bus"
+
+    # INIT/: the power-on map again; the memory keeps its data
+    dut.INIT_lo.value = 1
+    await Timer(5, unit="us")
+    dut.INIT_lo.value = 0
+    await Timer(5, unit="us")
+    await cyc("mr", 0x30000, answered=False)
+    assert await rd_word(0xD0000) == b"\xa5\x5a", "D0000 after INIT/"
+    assert await status() == 0xFF, "8741 status after INIT/"
+
+    dut._log.info("CSU: %d host cycles, XACK/ %.0f-%.0f ns, %d host reads during the Write" % (
+        len(xack_ns), min(xack_ns), max(xack_ns), hammer["n"]))
+    assert max(xack_ns) < 1000, "XACK/ took %.0f ns (the real CSU: 490)" % max(xack_ns)
+    assert int(dut.sdram.errors.value) == 0 and int(dut.sdram.violations.value) == 0, "SDRAM model complaints"
+    assert int(dut.dq_clash.value) == 0, "the FPGA and the SDRAM both drove DQ"
     assert not s.mem.errors, s.mem.errors[0]

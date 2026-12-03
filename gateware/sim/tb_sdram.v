@@ -24,7 +24,7 @@ module tb_sdram;
     sdram #(.COLS(512), .INIT_CLOCKS(2010)) sd (
         .clk(clk), .clk_sdram(clk_sdram), .rst(rst), .reinit(reinit), .ready(ready),
         .req_valid(req_valid), .req_ready(req_ready), .req_we(req_we), .req_addr(req_addr),
-        .req_wdata(req_wdata), .rd_valid(rd_valid), .rd_data(rd_data),
+        .req_wdata(req_wdata), .req_be(16'hFFFF), .rd_valid(rd_valid), .rd_data(rd_data),
         .SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_CS_N(SDRAM_CS_N), .SDRAM_RAS_N(SDRAM_RAS_N),
         .SDRAM_CAS_N(SDRAM_CAS_N), .SDRAM_WE_N(SDRAM_WE_N), .SDRAM_A(SDRAM_A), .SDRAM_BA(SDRAM_BA),
         .SDRAM_DQM(SDRAM_DQM), .SDRAM_DQ(SDRAM_DQ)

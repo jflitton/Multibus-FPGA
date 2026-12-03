@@ -2,17 +2,24 @@
 // version, for the 215 stub; the 215 role uses it too.
 //
 // On BCLK/'s falling edge: BPRN/, BUSY/ and CBRQ/ are registered in their I/O cells through the zero-hold input
-// delay, and BREQ/, BPRO/ (through REQ and the gate), BUSY/ and CBRQ/ move from output registers in their I/O cells,
-// so each is the I/O cell's clock-to-out after the edge (B11; signals.md, Timing paths). The state is kept again in
-// the fabric, since an I/O cell's register feeds only its pin.
+// delay, and BREQ/, BPRO/ (through REQ the gate) and CBRQ/ move from output registers in their I/O cells, so each is
+// the I/O cell's clock-to-out after the edge (B11; signals.md, Timing paths). The bus is taken on what that same edge
+// sampled, as an 8289 takes it: BUSY/ moves from an output register on BCLK/'s rising edge, half a period later
+// (52 ns on the NRM, so BUSY/ is down about 70 ns after the edge, B11's limit, and before the next edge's 25 ns
+// setup). Deciding an edge later would let a higher-priority master that asked at the edge between take the bus as
+// well: it sees BUSY/ still high (2026-12-03, the CSU bench). The state is kept again in the fabric, since an I/O
+// cell's register feeds only its pin.
 //
 //   want seen (two edges to cross over): BREQ/ low, BPRO/ high
-//   then BPRN/ low and BUSY/ high at an edge: BUSY/ low, the bus is ours; until then CBRQ/ low while BUSY/ is low
-//   (W23, CBRQ_OUT)
+//   then, BREQ/ low since the edge before, BPRN/ low and BUSY/ high at an edge: BUSY/ low, the bus is ours; until
+//   then CBRQ/ low while BUSY/ is low (W23, CBRQ_OUT)
 //   want gone: the bus is kept until another master asks for it: BPRN/ high (a higher priority), or CBRQ/ low
-//   (any request, W18, ANY_REQ); then BUSY/, BREQ/ and BPRO/ let go together (R2.7)
+//   (any request, W18, ANY_REQ); then BUSY/ lets go, and BREQ/ and BPRO/ at the next edge (R2.7)
 // `have` rises only while `want` is seen and the bus is ours, so a role that raises `want` again and waits for
-// `have` never acts on a bus it is just giving up. Everything starts released.
+// `have` never acts on a bus it is just giving up. `asked` tells a role holding the bus between cycles to let go
+// (B13): another master's CBRQ/ at an edge (W18, ANY_REQ; the card's own CBRQ/ left out), or BPRN/ high. A master
+// role's bus_in.v doesn't see these pins (ARB_DDR 0), so this is the only place it can learn of them. Everything
+// starts released.
 
 module arbiter #(
     parameter integer ANY_REQ  = 1,  // W18: 1 = give the bus up on any request (CBRQ/), 0 = only to a higher priority
@@ -21,6 +28,7 @@ module arbiter #(
     input  wire clk,     // the system clock, for want and have
     input  wire want,    // drop it only after letting go of every bus line
     output wire have,    // the bus is ours, for this want
+    output wire asked,   // another master wants the bus (system clock)
     // pins: bus levels through RX (BCLK_IN falls with BCLK/); enables to G and Q
     input  wire BCLK_IN, BPRN_IN, BUSY_IN, CBRQ_IN,
     (* syn_useioff *) output reg BREQ_N = 1'b1,
@@ -37,30 +45,44 @@ module arbiter #(
     (* syn_useioff *) reg cbrq_s = 1'b1;
 
     // The fabric's copies differ from the I/O registers' inputs, or synthesis merges them into one register that
-    // can't go in an I/O cell: own inverted, and req from the want seen an edge earlier.
-    reg own_n = 1'b1;                       // BUSY/ isn't ours
+    // can't go in an I/O cell: own inverted, and no copy of BREQ/ (it's from want_s).
+    reg own_n = 1'b1;                       // BUSY/ is ours: set on the rising edge, with BUSY_EN
     reg mine = 1'b0;                        // own, for this want
-    reg [2:0] want_s = 3'b000;
+    reg [3:0] want_s = 4'b0000;
     wire want_b = want_s[1];
+    wire req = want_s[3];                   // BREQ/ low since the edge before this one: the chain has seen it
     wire own = !own_n;
-    wire req = want_s[2] || own;            // BREQ/ low, BPRO/ high, since the last edge
-    wire prio = !bprn_s, free = busy_s, asked = !cbrq_s;
-    wire n_own = own ? want_b || prio && !(ANY_REQ && asked) : want_b && req && prio && free;
-    wire n_req = want_b || n_own;
+    wire prio = !bprn_s, free = busy_s, cbrq = !cbrq_s;
+    wire n_own = own ? want_b || prio && !(ANY_REQ && cbrq) : want_b && req && prio && free;
+    wire n_req = want_b || own;
+    wire n_cbrq = CBRQ_OUT && want_b && !own && !free;
+    reg  cbrq_on_n = 1'b1;                  // CBRQ_EN's copy, inverted (a different D, so it isn't merged into it)
+    reg  cbrq_was_n = 1'b1;                 // ... as it was before the last edge: in what that edge sampled
+    reg  others = 1'b0;                     // another master asked, at the last edge
     always @(negedge BCLK_IN) begin
         bprn_s <= bprn_d;
         busy_s <= busy_d;
         cbrq_s <= cbrq_d;
-        want_s <= {want_s[1:0], want};
-        own_n <= !n_own;
-        mine <= n_own && want_b;
+        want_s <= {want_s[2:0], want};
         BREQ_N <= !n_req;
         REQ <= n_req;
+        CBRQ_EN <= n_cbrq;
+        cbrq_on_n <= !n_cbrq;
+        cbrq_was_n <= cbrq_on_n;
+    end
+    // on what the falling edge sampled
+    always @(posedge BCLK_IN) begin
+        own_n <= !n_own;
+        mine <= n_own && want_b;
         BUSY_EN <= n_own;
-        CBRQ_EN <= CBRQ_OUT && want_b && !n_own && !free;
+        others <= !prio || ANY_REQ && cbrq && cbrq_was_n;
     end
 
-    reg [1:0] have_s = 2'b00;
-    always @(posedge clk) have_s <= {have_s[0], mine};
+    reg [1:0] have_s = 2'b00, asked_s = 2'b00;
+    always @(posedge clk) begin
+        have_s <= {have_s[0], mine};
+        asked_s <= {asked_s[0], others};
+    end
     assign have = have_s[1];
+    assign asked = asked_s[1];
 endmodule

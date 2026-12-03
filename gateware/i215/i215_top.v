@@ -7,6 +7,10 @@
 //   INT_LINE (W19) held low from an operation's end (modifier bit 0 clear) to the next wake-up write
 //   serial: a line per operation and per image found (oplog.v)
 //   LEDs: red until the card is ready, then red while the microSD isn't; green idle, blue while bus master
+//   CSU (csu.v, R3), with CSU 1 or 2: the NRM's memory board in the SDRAM, a bus slave beside the 215; the 215's
+//     transfers into its map stay on the card (bm_route.v). CSU 1 is the NRM's (8741 at 60h, 512 KB at 60000-DFFFF
+//     after INIT/), for an NRM without its CSU; CSU 2 a test beside the real one (port 90h, 64 KB at E0000-EFFFF);
+//     CSU 0 none, for an NRM with its CSU.
 // Everything lets go on INIT/ or before the card is ready (card_io.v).
 
 `default_nettype none
@@ -17,12 +21,14 @@ module i215_top #(
     parameter integer BUS16    = 1,         // S2-1: 16-bit data bus
     parameter integer ANY_REQ  = 1,         // W18
     parameter integer CBRQ_OUT = 1,         // W23
+    parameter integer CSU      = 0,         // 0 none, 1 the NRM's, 2 a test beside the real CSU (above)
     // the bench shortens these
     parameter integer SD_HOLD = 200_000_000,
     parameter integer SD_HALF_SLOW = 125,
     parameter integer SD_INIT_LOOPS = 3000,
     parameter integer SD_RETRY = 50_000_000,
-    parameter integer UART_DIV = 100
+    parameter integer UART_DIV = 100,
+    parameter integer SDRAM_INIT = 20100
 ) (
     input  wire        CLK25,
     output wire        LED_R, LED_G, LED_B,
@@ -39,7 +45,11 @@ module i215_top #(
     input  wire [30:0] EXP,
     output wire        SD_CLK,
     output wire        SD_CMD,
-    inout  wire [3:0]  SD_D
+    inout  wire [3:0]  SD_D,
+    output wire        SDRAM_CLK, SDRAM_CKE, SDRAM_CS_N, SDRAM_RAS_N, SDRAM_CAS_N, SDRAM_WE_N,
+    output wire [12:0] SDRAM_A,
+    output wire [1:0]  SDRAM_BA, SDRAM_DQM,
+    inout  wire [15:0] SDRAM_DQ
 );
     wire clk, clk_sdram, locked, rst;
     pll_100 pll (.clk25(CLK25), .clk(clk), .clk_sdram(clk_sdram), .locked(locked), .step(1'b0));
@@ -49,7 +59,9 @@ module i215_top #(
     // are active low through non-inverting transceivers, so the FPGA drives the inverse of the logical value.
     wire        oe, d_oe, d_dir, master, bhen_out, mrdc_out, mwtc_out;
     wire [19:0] a_out;
-    wire [15:0] d_out;
+    wire [15:0] d_out;                  // the master's write data
+    wire        c_drive, c_dat_dir, c_xack_en;
+    wire [15:0] c_dout;                 // the CSU's read data
     wire [23:0] a_pin;
     wire [15:0] d_pin;
     wire bhen_pin, lock_pin, inta_pin, mrdc_pin, mwtc_pin, iorc_pin, iowc_pin;
@@ -62,7 +74,7 @@ module i215_top #(
             BB b (.I(1'b1), .T(1'b1), .O(a_pin[i]), .B(A[i]));
         end
         for (i = 0; i < 16; i = i + 1) begin : d_io
-            BB b (.I(!d_out[i]), .T(!d_oe), .O(d_pin[i]), .B(D[i]));
+            BB b (.I(!(c_drive ? c_dout[i] : d_out[i])), .T(!(d_oe || c_drive)), .O(d_pin[i]), .B(D[i]));
         end
     endgenerate
     BB bhen_io (.I(!bhen_out), .T(!oe), .O(bhen_pin), .B(BHEN));
@@ -94,26 +106,71 @@ module i215_top #(
         .bclk(bclk), .busy(busy), .cbrq(cbrq), .bprn(bprn), .int_in(int_in),
         .ready(ready), .init_held(init_held)
     );
-    wire stop = rst || !ready || init;
+    reg  stop = 1'b1;                   // a register: it fans out to every block (timing)
+    always @(posedge clk) stop <= rst || !ready || init;
 
     // ---- arbitration and master cycles
-    wire want, have;
+    wire want, have, asked;
     arbiter #(.ANY_REQ(ANY_REQ), .CBRQ_OUT(CBRQ_OUT)) arb (
-        .clk(clk), .want(want), .have(have), .BCLK_IN(BCLK_IN), .BPRN_IN(BPRN_IN), .BUSY_IN(BUSY_IN),
+        .clk(clk), .want(want), .have(have), .asked(asked), .BCLK_IN(BCLK_IN), .BPRN_IN(BPRN_IN), .BUSY_IN(BUSY_IN),
         .CBRQ_IN(CBRQ_IN), .BREQ_N(BREQ_N), .REQ(REQ), .BUSY_EN(BUSY_EN), .CBRQ_EN(CBRQ_EN)
     );
-    wire        bm_req, bm_wr, bm_wide, bm_hold, bm_ack, bm_timeout, bm_cycling;
+    wire        bm_req, bm_wr, bm_wide, bm_hold, bm_ack, bm_cycling;          // i215_ctl.v's
     wire [19:0] bm_addr;
     wire [15:0] bm_wdata, bm_rdata;
-    mb_master #(.BUS16(BUS16)) bm (
+    wire        mb_req, mb_wr, mb_wide, mb_hold, mb_ack, mb_timeout, mb_cycling;  // to the bus
+    wire [19:0] mb_addr;
+    wire [15:0] mb_wdata, mb_rdata;
+    wire        cm_hit, cm_req, cm_wr, cm_wide, cm_ack;                       // to the CSU
+    wire [19:0] cm_addr;
+    wire [15:0] cm_wdata, cm_rdata;
+    bm_route route (
         .clk(clk), .stop(stop), .req(bm_req), .wr(bm_wr), .wide(bm_wide), .addr(bm_addr), .wdata(bm_wdata),
-        .hold(bm_hold), .ack(bm_ack), .rdata(bm_rdata), .timeout(bm_timeout), .cycling(bm_cycling),
-        .want(want), .have(have), .asked(cbrq[0] || cbrq[1]),
+        .hold(bm_hold), .ack(bm_ack), .rdata(bm_rdata), .cycling(bm_cycling),
+        .b_req(mb_req), .b_wr(mb_wr), .b_wide(mb_wide), .b_addr(mb_addr), .b_wdata(mb_wdata), .b_hold(mb_hold),
+        .b_ack(mb_ack), .b_rdata(mb_rdata), .b_cycling(mb_cycling),
+        .c_addr(cm_addr), .c_hit(cm_hit), .c_req(cm_req), .c_wr(cm_wr), .c_wide(cm_wide), .c_wdata(cm_wdata),
+        .c_ack(cm_ack), .c_rdata(cm_rdata)
+    );
+    mb_master #(.BUS16(BUS16)) bm (
+        .clk(clk), .stop(stop), .req(mb_req), .wr(mb_wr), .wide(mb_wide), .addr(mb_addr), .wdata(mb_wdata),
+        .hold(mb_hold), .ack(mb_ack), .rdata(mb_rdata), .timeout(mb_timeout), .cycling(mb_cycling),
+        .want(want), .have(have), .asked(asked),
         .master(master), .oe(oe), .d_dir(d_dir), .d_oe(d_oe), .a_out(a_out), .d_out(d_out), .bhen_out(bhen_out),
         .mrdc_out(mrdc_out), .mwtc_out(mwtc_out), .xack(xack), .dat(dat)
     );
     assign MASTER = master;
-    assign DAT_DIR = d_dir;
+    assign DAT_DIR = d_dir || c_dat_dir;
+
+    // ---- the CSU, and the SDRAM it keeps its memory in
+    wire        sd_req_valid, sd_req_ready, sd_req_we, sd_rd_valid, sdram_ready, csu_active;
+    wire [14:0] sd_req_blk;
+    wire [127:0] sd_req_wdata, sd_rd_data;
+    wire [15:0] sd_req_be;
+    csu #(.ON(CSU != 0), .PORT(CSU == 2 ? 16'h0090 : 16'h0060), .P0(CSU == 2 ? 7'h70 : 7'h30),
+          .NP(CSU == 2 ? 8'd8 : 8'd64)) csu (
+        .clk(clk), .stop(stop),
+        .adr(adr[19:0]), .dat(dat), .bhen(bhen), .mrdc(mrdc), .mwtc(mwtc), .iorc(iorc), .iowc(iowc),
+        .inh1(inh1), .inh2(inh2), .master(master),
+        .MRDC_n(mrdc_pin), .MWTC_n(mwtc_pin), .IORC_n(iorc_pin), .IOWC_n(iowc_pin), .INH1_n(INH1_IN),
+        .INH2_n(INH2_IN),
+        .xack_en(c_xack_en), .dat_dir(c_dat_dir), .d_drive(c_drive), .d_out(c_dout),
+        .m_addr(cm_addr), .m_hit(cm_hit), .m_req(cm_req), .m_wr(cm_wr), .m_wide(cm_wide), .m_wdata(cm_wdata),
+        .m_ack(cm_ack), .m_rdata(cm_rdata),
+        .sd_req_valid(sd_req_valid), .sd_req_ready(sd_req_ready), .sd_req_we(sd_req_we), .sd_req_blk(sd_req_blk),
+        .sd_req_wdata(sd_req_wdata), .sd_req_be(sd_req_be), .sd_rd_valid(sd_rd_valid), .sd_rd_data(sd_rd_data),
+        .active(csu_active)
+    );
+    reg sd_rst = 1'b1;                  // rst again, near the SDRAM's logic (timing)
+    always @(posedge clk) sd_rst <= rst;
+    sdram #(.COLS(512), .INIT_CLOCKS(SDRAM_INIT), .BYTE_EN(1)) sdr (
+        .clk(clk), .clk_sdram(clk_sdram), .rst(sd_rst), .reinit(1'b0), .ready(sdram_ready),
+        .req_valid(sd_req_valid), .req_ready(sd_req_ready), .req_we(sd_req_we), .req_addr({6'd0, sd_req_blk}),
+        .req_wdata(sd_req_wdata), .req_be(sd_req_be), .rd_valid(sd_rd_valid), .rd_data(sd_rd_data),
+        .SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_CS_N(SDRAM_CS_N), .SDRAM_RAS_N(SDRAM_RAS_N),
+        .SDRAM_CAS_N(SDRAM_CAS_N), .SDRAM_WE_N(SDRAM_WE_N), .SDRAM_A(SDRAM_A), .SDRAM_BA(SDRAM_BA),
+        .SDRAM_DQM(SDRAM_DQM), .SDRAM_DQ(SDRAM_DQ)
+    );
 
     // ---- the wake-up port, a slave write
     reg  w_act = 1'b0, w_ack = 1'b0, w_hit = 1'b0, wake = 1'b0;
@@ -131,7 +188,7 @@ module i215_top #(
         end else
             w_ack <= 1'b1;
     end
-    assign XACK_EN = w_ack && !iowc_pin;
+    assign XACK_EN = w_ack && !iowc_pin || c_xack_en;
 
     // ---- the microSD: fat_scan.v's while it scans, then the 215's
     wire       sd_start, sd_wr, sd_busy, sd_done, sd_err, sd_ready, sd_rd_stb, sd_cs_n, sd_miso;

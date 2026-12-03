@@ -360,14 +360,15 @@ def parallel_priority(slots: list[Slot], edges: Edges) -> None:
 
 
 class Slaves:
-    """A memory board over [mem) and an I/O board on `io_ports`, which also answers INTA/. Each answers its own cycles:
+    """A memory board over [mem) (or a list of such ranges) and an I/O board on `io_ports`, which also answers INTA/. Each answers its own cycles:
     read data, then XACK/ after a delay; both released 0-65 ns after the command ends. `answers` maps each answered
     command's start to (XACK/ asserted, released)."""
 
-    def __init__(self, dut, edges: Edges, rng: random.Random, mem: tuple[int, int], io_ports: list[int],
+    def __init__(self, dut, edges: Edges, rng: random.Random, mem, io_ports: list[int],
                  max_xack_ns: int = 600):
         self.dut, self.edges, self.rng = dut, edges, rng
-        self.mem_range, self.io_ports = mem, set(io_ports)
+        self.mem_ranges = [mem] if isinstance(mem[0], int) else list(mem)
+        self.io_ports = set(io_ports)
         self.max_xack = max_xack_ns * NS
         self.store: dict[tuple[str, int], int] = {}
         self.answers: dict[int, tuple[int, int]] = {}
@@ -390,7 +391,7 @@ class Slaves:
         addr = ~int(s, 2) & 0xFFFFF
         bhen = bit(d.BHEN_n) == 0
         if kind in ("mr", "mw"):
-            mine = self.mem_range[0] <= addr < self.mem_range[1]
+            mine = any(lo <= addr < hi for lo, hi in self.mem_ranges)
         else:
             mine = kind == "ia" or (addr & 0xFFFF) in self.io_ports
         return (kind, addr, bhen) if mine else None
