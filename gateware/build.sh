@@ -12,6 +12,8 @@ mkdir -p "$out"
 yosys -q -l "$out/yosys.log" -p "synth_ecp5 -top ${top}_top -json $out/$top.json" "$here"/rtl/*.v "$here/$top"/*.v \
     2> "$out/yosys.err" || { cat "$out/yosys.err"; echo 'FAIL: synthesis'; exit 1; }
 grep -v 'limited support for tri-state' "$out/yosys.err" || true
+# a signal set from two always blocks simulates, but yosys ties the conflicting bits to a constant
+if grep -q 'conflicting drivers' "$out/yosys.err"; then echo 'FAIL: a signal with more than one driver'; exit 1; fi
 python3 "$here/pins.py" "$here/../hardware/fpga-pins.csv" "$here/module-pins.csv" "$out/$top.json" > "$out/pins.lpf"
 nextpnr-ecp5 --25k --package CABGA256 --speed 6 --freq 100 --json "$out/$top.json" --lpf "$out/pins.lpf" \
     --textcfg "$out/$top.config" --report "$out/report.json" > "$out/pnr.log" 2>&1 \

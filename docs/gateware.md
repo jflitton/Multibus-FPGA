@@ -24,7 +24,7 @@ exactly what's built. Bitstreams load by drag-and-drop onto the iCELink drive (C
 | `gateware/stub_215/`, `gateware/stub_mem/` | build checks of the 215's and the CSU's pin use (Verification, Role stubs) |
 | `gateware/sdtest/` | the microSD's pins on the module: a card's reset command (CMD0) in SPI mode every half second, its answer on the LED and the serial port (Bring-up) |
 | `gateware/pins.py` | writes the constraint file from both CSVs, so a pin swap in `fpga-pins.csv` reaches every build |
-| `gateware/build.sh` | synthesis, place and route, timing report, bitstream, for one top level |
+| `gateware/build.sh` | synthesis, place and route, timing report, bitstream, for one top level; fails on a signal with two drivers or any nextpnr warning |
 
 ### Clock
 
