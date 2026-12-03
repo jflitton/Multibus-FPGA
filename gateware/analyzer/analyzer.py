@@ -98,6 +98,7 @@ def decode_status(p: bytes) -> dict:
         sdram_ready=bool(f >> 5 & 1), mt_running=bool(f >> 6 & 1), mt_done=bool(f >> 7 & 1),
         mt_failed=bool(f >> 8 & 1), init_held=bool(f >> 9 & 1), phase=f >> 16 & 63, aw=f >> 24 & 31,
         wp=w[2], lost=w[3], time=(w[5] & 0xFFFF) << 32 | w[4], mt_bad=w[6] & 0xFFFF, mt_bad_bits=w[6] >> 16,
+        cmds_low=w[5] >> 16 & 31, cmds_stuck=w[5] >> 21 & 31,
         mt_first_bad=w[7], uart_div=w[8] >> 16, sdram_phase=w[8] >> 8 & 0xFF, clk_window=w[8] & 0xFF,
         mt_blocks=w[9], cfg=decode_cfg(p[40:88]))
 
@@ -530,6 +531,9 @@ def show_status(st: dict) -> None:
         mt, st["mt_blocks"] or "all", 7.5 * ((st["sdram_phase"] + st["phase"]) % PHASE_STEPS),
         st["sdram_phase"], st["phase"]))
     print("  the card holds INIT/" if st["init_held"] else "  time %.6f s" % (st["time"] * 1e-8))
+    names = lambda bits: ", ".join(n for k, n in enumerate(CMD_NAMES[:5]) if bits >> k & 1) or "none"
+    print("  commands low now: %s; stuck (low over 1 ms, left out of cycles): %s" % (
+        names(st["cmds_low"]), names(st["cmds_stuck"])))
 
 
 def cmd_read(card: Card, path: str) -> None:

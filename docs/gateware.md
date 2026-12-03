@@ -159,7 +159,12 @@ data are latched at the last sample with the command still active: they're held 
 is latched at the sample after the first with XACK/ low, or the last if the command ends first: the spec lets it
 appear as late as XACK/ and go as soon as the command ends, at least 20 ns later (tDXL, tCMPH, tDHR), and that sample
 is the furthest from both ends that can be known when it's taken. LOCK/, INH1/ and INH2/ count if seen at any time
-during the command. One record is 16 bytes (the bit positions are in `cycles.v`, `events.v` and `capture.v`):
+during the command. One record is 16 bytes (the bit positions are in `cycles.v`, `events.v` and `capture.v`).
+
+A command line held low for 1 ms is **stuck**: no board drives it and nothing pulls it up, so the receiver's bus-hold
+keeps it low (INTA/, on a bus where no board uses bus-vectored interrupts). It leaves cycle
+detection until it goes high again, and the cycle it held open is dropped. Without that, one stuck line holds a
+single cycle open for ever and nothing is recorded. The status shows the commands low now and the stuck ones.
 
 | Field | Bits | |
 |---|---|---|
@@ -226,7 +231,7 @@ waiting, faster than the spec lets any of these lines change, and counts what it
 the only USB modem port there is. The protocol functions in it are the ones the bench runs against the RTL.
 
 - `status`: the trace's state and records, the filter and trigger, the memory test's last result, the SDRAM clock's
-  phase;
+  phase, the commands low now and the stuck ones;
 - `stats`: the table above, with the answers to O1–O3 spelt out; `clear` zeroes it;
 - `arm`: up to four windows (`--window mr,mw:C0000-FFFFF`), `--no-events`, the trigger (`--trigger at-once`, `init`,
   or a window with data, `iw:30=5A/FF`) and `--post`, how many records from the trigger on (by default the whole
@@ -286,7 +291,9 @@ models and spec checkers come from the card's earlier microcontroller design.
     number from the trigger on; STOP; the LED's colours;
   - the memory test from the host (the trace forgotten, the SDRAM's rules kept, commands that need the SDRAM refused
     meanwhile), and the sweep: at each of the 48 phases, the passes one run that includes the built phase, the clock back where
-    it started, and the test passing there again with no timing missed.
+    it started, and the test passing there again with no timing missed;
+  - a stuck INTA/: low but not stuck at first, stuck after the (shortened) limit, its open cycle dropped, every other
+    command's cycles recorded and counted meanwhile, and a command like the rest once high again.
 
 ### Timing (V2)
 

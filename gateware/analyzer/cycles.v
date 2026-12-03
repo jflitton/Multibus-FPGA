@@ -9,6 +9,11 @@
 // clock to the end, and release from the end to the first clock with XACK/ high again, which the record waits for, up
 // to 255 clocks or the next command. A cycle with no XACK/ has neither.
 //
+// A command line held low for STUCK clocks (1 ms; no cycle comes close) is stuck: no board drives it and nothing pulls
+// it up, so the receiver's bus-hold keeps it low (INTA/ on a bus with no bus-vectored interrupts). It leaves cycle
+// detection until it goes high again, and the cycle it held open is dropped, not recorded. Without this, one stuck
+// line keeps a single cycle open for ever and no cycle is ever recorded.
+//
 // The record (16 bytes, docs/gateware.md has the table):
 //   [1:0] 0  [33:2] time  [36:34] command  [60:37] address  [61] BHEN/  [62] LOCK/  [63] INH1/  [64] INH2/
 //   [80:65] data  [96:81] XACK/ delay  [112:97] width  [120:113] release
@@ -16,18 +21,43 @@
 
 `default_nettype none
 
-module cycles (
+module cycles #(
+    parameter integer STUCK = 100000  // clocks a command may stay low before it counts as stuck; the bench shortens it
+) (
     input  wire         clk,
     input  wire         rst,
     input  wire [31:0]  now,
     input  wire         mrdc, mwtc, iorc, iowc, inta, xack, lock, inh1, inh2, bhen,
     input  wire [23:0]  adr,
     input  wire [15:0]  dat,
+    output wire [4:0]   stuck,        // MRDC/ = bit 0 ... INTA/ = bit 4
     output reg          valid = 1'b0,
     output reg  [127:0] rec = 128'd0
 );
     localparam [2:0] C_MANY = 3'd5;  // more than one command in the same cycle
-    wire [4:0] cmd = {inta, iowc, iorc, mwtc, mrdc};
+    localparam integer SW = $clog2(STUCK + 1);
+    wire [4:0] low = {inta, iowc, iorc, mwtc, mrdc};
+
+    genvar g;
+    generate for (g = 0; g < 5; g = g + 1) begin : held
+        reg [SW-1:0] n = {SW{1'b0}};
+        reg          s = 1'b0;
+        always @(posedge clk) begin
+            if (rst || !low[g]) begin
+                n <= {SW{1'b0}};
+                s <= 1'b0;
+            end else if (n != STUCK)
+                n <= n + 1'b1;
+            else
+                s <= 1'b1;
+        end
+        assign stuck[g] = s;
+    end endgenerate
+    reg  [4:0] stuck_d = 5'd0;
+    always @(posedge clk) stuck_d <= stuck;
+    wire       newly = |(stuck & ~stuck_d);  // a line has just been found stuck: drop the cycle it held open
+
+    wire [4:0] cmd = low & ~stuck;
     wire       any = |cmd;
 
     reg        act = 1'b0, wait_rel = 1'b0;
@@ -82,7 +112,9 @@ module cycles (
                     rel <= rel + 8'd1;
             end
 
-            if (any) begin
+            if (newly)
+                act <= 1'b0;
+            else if (any) begin
                 a <= adr;
                 bh <= bhen;
                 if (!act || mwtc || iowc || xn != 2'd2) d <= dat;

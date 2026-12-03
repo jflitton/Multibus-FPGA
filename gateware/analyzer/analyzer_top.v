@@ -7,10 +7,11 @@
 
 module analyzer_top #(
     parameter integer SDRAM_COLS     = 512,    // the module's part: 512 (IS42S16160B) or 1024 (IS42S16320D)
-    parameter integer SDRAM_INIT     = 20100,  // the bench shortens these four
+    parameter integer SDRAM_INIT     = 20100,  // the bench shortens these five
     parameter integer MEMTEST_BLOCKS = 0,      // at power-up; 0 = all
     parameter integer CLK_WINDOW     = 20,     // BCLK/ and CCLK/ measured over 2^20 periods
     parameter integer UART_DIV       = 100,    // clocks a bit: 1 Mbaud
+    parameter integer STUCK_CLOCKS   = 100000, // a command low this long is stuck (cycles.v): 1 ms
     parameter integer SDRAM_PHASE    = 35      // the SDRAM's clock after the system clock, 7.5° steps: 262.5°
 ) (
     // the module
@@ -76,10 +77,11 @@ module analyzer_top #(
     wire [15:0] epoch;
     wire cy_valid, ev_valid;
     wire [127:0] cy_rec, ev_rec;
-    cycles cy (
+    wire [4:0] cy_stuck;
+    cycles #(.STUCK(STUCK_CLOCKS)) cy (
         .clk(clk), .rst(rst), .now(now), .mrdc(mrdc), .mwtc(mwtc), .iorc(iorc), .iowc(iowc), .inta(inta),
         .xack(xack), .lock(lock), .inh1(inh1), .inh2(inh2), .bhen(bhen), .adr(adr), .dat(dat),
-        .valid(cy_valid), .rec(cy_rec)
+        .stuck(cy_stuck), .valid(cy_valid), .rec(cy_rec)
     );
     events ev (
         .clk(clk), .rst(rst || !ready), .now(now), .lvl({int_in, inh2, inh1, lock, init, arb_lvl}),
@@ -169,7 +171,9 @@ module analyzer_top #(
 
     // The host link. Status words (analyzer.py decodes them):
     //   0 "MBA" and version 1        1 flags, below         2 the next block the trace writes   3 records lost
-    //   4 the time (10 ns)           5 its wraps (epoch)    6 memtest: data lines wrong, blocks wrong
+    //   4 the time (10 ns)           5 its wraps (epoch), and above them the commands low now [20:16] and the stuck
+    //                                  ones [25:21] (cycles.v), MRDC/ first ... INTA/
+    //   6 memtest: data lines wrong, blocks wrong
     //   7 memtest: the first wrong block   8 the UART's clocks a bit, SDRAM_PHASE, CLK_WINDOW
     //   9 memtest's blocks (0: all)
     //   10-21 the filter and trigger (filter.v)
@@ -185,7 +189,8 @@ module analyzer_top #(
     wire [31:0] flags = {3'd0, AW5, 2'd0, phase, 6'd0, init_held, mt_failed, mt_done, mt_run, sd_ready, ready,
                          cap_wrapped, cap_drained, cap_state};
     wire [32*NS-1:0] status = {cfg, mt_blocks, DIV16, PHASE8, WIN8, {{(32-SD_AW){1'b0}}, mt_first_bad},
-                               mt_bad_bits, mt_bad, 16'd0, epoch, now, cap_lost, {{(32-SD_AW){1'b0}}, cap_wp}, flags,
+                               mt_bad_bits, mt_bad, 6'd0, cy_stuck, inta, iowc, iorc, mwtc, mrdc, epoch, now,
+                               cap_lost, {{(32-SD_AW){1'b0}}, cap_wp}, flags,
                                32'h01_41_42_4D};
     wire lk_req_valid;
     wire [SD_AW-1:0] lk_req_addr;

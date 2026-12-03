@@ -212,7 +212,8 @@ module tb_card;
     // BCLK/ and CCLK/ measured over 1024 periods instead of 2^20, and the serial port at 25 Mbaud instead of 1
     // (tb_uart.v has it at 1). The host (bench_card.py, with analyzer.py's protocol) sends on host_tx.
     reg host_tx = 1'b1;
-    analyzer_top #(.SDRAM_COLS(512), .SDRAM_INIT(2010), .MEMTEST_BLOCKS(300), .CLK_WINDOW(10), .UART_DIV(4)) fpga (
+    analyzer_top #(.SDRAM_COLS(512), .SDRAM_INIT(2010), .MEMTEST_BLOCKS(300), .CLK_WINDOW(10), .UART_DIV(4),
+                   .STUCK_CLOCKS(20000)) fpga (
         .CLK25(clk25), .LED_R(LED_R), .LED_G(LED_G), .LED_B(LED_B), .UART_TX(UART_TX), .UART_RX(host_tx),
         .SDRAM_CLK(SDRAM_CLK), .SDRAM_CKE(SDRAM_CKE), .SDRAM_CS_N(SDRAM_CS_N), .SDRAM_RAS_N(SDRAM_RAS_N),
         .SDRAM_CAS_N(SDRAM_CAS_N), .SDRAM_WE_N(SDRAM_WE_N), .SDRAM_A(SDRAM_A), .SDRAM_BA(SDRAM_BA),

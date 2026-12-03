@@ -972,3 +972,52 @@ async def phase_test(dut):
     assert not st["mt_failed"] and int(m.violations.value) == v, "back at %.1f°: %d timing misses" % (built,
         int(m.violations.value) - v)
     assert int(m.errors.value) == 0 and int(dut.dq_clash.value) == 0, "SDRAM rules broken or DQ driven from both ends"
+
+
+@cocotb.test()
+async def stuck_test(dut):
+    """A command line no board drives and nothing pulls up, which the receiver's bus-hold keeps low (INTA/ on the
+    NRM): low but not stuck at first, stuck after STUCK_CLOCKS (200 us in tb_card.v), and the cycle it held open is
+    dropped; meanwhile every other command's cycles are recorded and counted; high again, it's a command like the
+    rest."""
+    watch = Watch(dut)
+    watch.start()
+    await power_up(dut, watch, bprn_toggles=False)
+    f = dut.fpga
+    while lv(f.mt_done) != "1":
+        await Timer(5, unit="us")
+    cocotb.start_soon(ba.bclk_source(dut, BCLK_NS, BCLK_LOW))
+    host = Host(dut)
+    zero_tap(dut)
+    inta = 1 << ba.CMDS.index("ia")
+
+    dut.INTA_lo.value = 1
+    await Timer(5, unit="us")
+    st = await host.status()
+    assert (st["cmds_low"], st["cmds_stuck"]) == (inta, 0), "INTA/ low 5 us: low %x, stuck %x" % (
+        st["cmds_low"], st["cmds_stuck"])
+    await Timer(200, unit="us")
+    st = await host.status()
+    assert (st["cmds_low"], st["cmds_stuck"]) == (inta, inta), "INTA/ low 250 us: low %x, stuck %x" % (
+        st["cmds_low"], st["cmds_stuck"])
+
+    rng = random.Random(7)
+    made = []
+    for kind in ("mr", "mw", "ir", "iw"):
+        a = rng.randrange(0x100000) if kind[0] == "m" else rng.randrange(0x10000)
+        made.append(await cycle(dut, kind, a, rng.randrange(0x10000)))
+    dut.INTA_lo.value = 0
+    await Timer(2, unit="us")
+    st = await host.status()
+    assert (st["cmds_low"], st["cmds_stuck"]) == (0, 0), "INTA/ high again: low %x, stuck %x" % (
+        st["cmds_low"], st["cmds_stuck"])
+    for kind in ("ia", "mr"):
+        made.append(await cycle(dut, kind, 0 if kind == "ia" else rng.randrange(0x100000), rng.randrange(0x10000)))
+    await Timer(2, unit="us")
+
+    cyc = [r for r in map(an.decode_record, tap(dut)) if r["kind"] == "cycle"]
+    assert [{k: r[k] for k in ("cmd", "addr", "data")} for r in cyc] == made, "cycles in the trace: %s" % [
+        (r["cmd"], hex(r["addr"])) for r in cyc]
+    counts = [await stat(dut, 0x20 + 8 * k) for k in range(5)]
+    assert counts == [2, 1, 1, 1, 1], "cycles per command %s" % counts
+    watch.check()

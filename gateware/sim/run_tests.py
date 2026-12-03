@@ -32,7 +32,7 @@ sys.path.insert(0, str(HERE))
 
 
 CARD_TESTS = ["power_up_test", "inputs_test", "init_from_bus_test", "sdram_test", "capture_test", "link_test",
-              "arm_test", "phase_test"]  # bench_card.py's
+              "arm_test", "phase_test", "stuck_test"]  # bench_card.py's
 _runners: dict = {}
 
 
