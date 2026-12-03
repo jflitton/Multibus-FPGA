@@ -1,5 +1,6 @@
-// The bench: the card (carrier.v from the schematic, the analyzer's RTL) in a Multibus slot. Python (test_*.py)
-// plays the rest of the bus through the *_lo registers, the power rails, and the FPGA's configuration.
+// The bench: the card (carrier.v from the schematic, the analyzer's RTL, or with ROLE_215 the 215 role's) in a
+// Multibus slot. Python (bench_card.py, bench_215.py) plays the rest of the bus through the *_lo registers, the
+// power rails, and the FPGA's configuration.
 //
 // Bus lines are pulled up, as the backplane's terminations do, and pulled low by setting their *_lo register.
 // BCLK/ and CCLK/ come from clock sources here; BPRN/ from the slot above (bprn_oe, bprn_drv), else the card's
@@ -189,6 +190,29 @@ module tb_card;
     assign (highz1, weak0) EXP29 = 1'b0;
     assign (highz1, weak0) EXP30 = 1'b0;
 
+`ifdef ROLE_215
+    // The 215 role (ROLE_215): the microSD in SPI mode is bench_215.py's (mc_*: its DAT0 on mc_miso while it drives it;
+    // the card's pull-ups otherwise); start-up at 25 MHz instead of 400 kHz, the serial port at 25 Mbaud.
+    wire UART_TX, LED_R, LED_G, LED_B, SD_CLK, SD_CMD;
+    tri1 [3:0] SD_D;
+    reg mc_miso = 1'b1, mc_miso_oe = 1'b0;
+    assign SD_D[0] = mc_miso_oe ? mc_miso : 1'bz;
+    wire mc_cs_n = SD_D[3], mc_mosi = SD_CMD;
+    i215_top #(.SD_HALF_SLOW(2), .SD_INIT_LOOPS(20), .SD_RETRY(20000), .UART_DIV(4)) fpga (
+        .CLK25(clk25), .LED_R(LED_R), .LED_G(LED_G), .LED_B(LED_B), .UART_TX(UART_TX), .UART_RX(1'b1),
+        .SD_CLK(SD_CLK), .SD_CMD(SD_CMD), .SD_D(SD_D),
+        .A({A23, A22, A21, A20, A19, A18, A17, A16, A15, A14, A13, A12, A11, A10, A9, A8, A7, A6, A5, A4, A3, A2, A1, A0}),
+        .D({D15, D14, D13, D12, D11, D10, D9, D8, D7, D6, D5, D4, D3, D2, D1, D0}),
+        .BHEN(BHEN), .LOCK(LOCK), .INTA(INTA), .MRDC(MRDC), .MWTC(MWTC), .IORC(IORC), .IOWC(IOWC),
+        .XACK_IN(XACK_IN), .BUSY_IN(BUSY_IN), .BPRN_IN(BPRN_IN), .BCLK_IN(BCLK_IN), .CCLK_IN(CCLK_IN),
+        .INIT_IN(INIT_IN), .CBRQ_IN(CBRQ_IN), .INH1_IN(INH1_IN), .INH2_IN(INH2_IN), .SR_DIN(SR_DIN),
+        .BUF_OE_N(f_BUF_OE_N), .BREQ_N(f_BREQ_N), .SR_STB(f_SR_STB), .SR_DOUT(f_SR_DOUT), .SR_CLK(f_SR_CLK),
+        .DAT_DIR(f_DAT_DIR), .XACK_EN(f_XACK_EN), .BUSY_EN(f_BUSY_EN), .CBRQ_EN(f_CBRQ_EN), .INH1_EN(f_INH1_EN),
+        .INH2_EN(f_INH2_EN), .REQ(f_REQ), .BCLK_OUT(f_BCLK_OUT), .CCLK_OUT(f_CCLK_OUT), .BCLK_EN(f_BCLK_EN),
+        .CCLK_EN(f_CCLK_EN), .INIT_EN(f_INIT_EN), .MASTER(f_MASTER),
+        .EXP({EXP30, EXP29, EXP28, EXP27, EXP26, EXP25, EXP24, EXP23, EXP22, EXP21, EXP20, EXP19, EXP18, EXP17, EXP16, EXP15, EXP14, EXP13, EXP12, EXP11, EXP10, EXP9, EXP8, EXP7, EXP6, EXP5, EXP4, EXP3, EXP2, EXP1, EXP0})
+    );
+`else
     wire UART_TX, SDRAM_CLK, SDRAM_CKE, SDRAM_CS_N, SDRAM_RAS_N, SDRAM_CAS_N, SDRAM_WE_N;
     wire LED_R, LED_G, LED_B;
     wire [12:0] SDRAM_A;
@@ -240,6 +264,7 @@ module tb_card;
             if (ntrace < 8192) trace[ntrace] = fpga.cap_req_wdata;
             ntrace = ntrace + 1;
         end
+`endif
 endmodule
 
 `default_nettype wire

@@ -1,7 +1,7 @@
 # Multibus-FPGA: gateware
 
 **Status: reviewed 2026-11-25; RTL in progress.** What runs in the FPGA, starting with the bus analyzer (R1), the first bitstream. The
-parts every role shares come first; the 215 (R2) gets its own section later. Requirement IDs are in
+parts every role shares come first; the 215 (R2) has its own section after the analyzer's. Requirement IDs are in
 [`requirements.md`](requirements.md), pins in [`../hardware/fpga-pins.csv`](../hardware/fpga-pins.csv), control-pin
 states in [`signals.md`](signals.md).
 
@@ -20,6 +20,7 @@ exactly what's built. Bitstreams load by drag-and-drop onto the iCELink drive (C
 | `gateware/analyzer/` | the analyzer's top level, capture, statistics and host link; `analyzer.py`, the host tool |
 | `gateware/sim/` | the cocotb bench (V1) |
 | `gateware/module-pins.csv` | the module's own pins: 25 MHz clock, RGB LED, iCELink serial, SDRAM (from Muse Lab's v1.3 schematic and demo constraints, which match LiteX's platform file for the module); microSD (from LiteX's platform file; none of its six balls is a carrier pin, and a card answers on CLK, CMD, DAT0 and DAT3: `sdtest`) |
+| `gateware/i215/` | the 215 role: its top level, the host protocol and the operation log (215) |
 | `gateware/stub_215/`, `gateware/stub_mem/` | build checks of the 215's and the CSU's pin use (Verification, Role stubs) |
 | `gateware/sdtest/` | the microSD's pins on the module: a card's reset command (CMD0) in SPI mode every half second, its answer on the LED and the serial port (Bring-up) |
 | `gateware/pins.py` | writes the constraint file from both CSVs, so a pin swap in `fpga-pins.csv` reaches every build |
@@ -73,7 +74,7 @@ delay (`DELAYG`, `SCLK_ZEROHOLD`): what an 8289 does inside. Written as a fallin
 logic in the clock path (checked 2026-11-25; an inverter written outside the register puts a LUT in the clock path).
 A pin with this register feeds nothing else: nextpnr can't also route it, delayed or not, to the fabric. So the
 roles have it, and the analyzer, which needs these lines at 5 ns, doesn't (`bus_in.v`'s ARB_DDR 0 hands a master's
-three pins over). `stub_215/arbiter.v` is the first version: BREQ_N, REQ, BUSY_EN and CBRQ_EN move from I/O-cell
+three pins over). `rtl/arbiter.v`, first written for `stub_215`, is the roles' copy: BREQ_N, REQ, BUSY_EN and CBRQ_EN move from I/O-cell
 registers on the same edge, so each follows it by the I/O register's clock-to-out (B11).
 
 ### SDRAM
@@ -248,6 +249,105 @@ the only USB modem port there is. The protocol functions in it are the ones the 
 The RGB LED is blue during a memory test, red if the last one failed; then yellow while armed, green while
 recording after the trigger, cyan once stopped; dark while idle after a test the host ran.
 
+## 215 (R2)
+
+**Status: passes the bench 2026-12-02; not yet run in the NRM.** A command-level 215B, as S4 asks: a state machine,
+no 8089. It answers the wake-up port, runs the host protocol in the 215B firmware's order, and carries out the
+functions the power-up test, the boot ROM and iNDX issue (R2.4) on a raw disk image on the module's microSD (C1). Its
+spec is the command-level 215 in the NRM's MAME model, which boots iNDX making the same operations, in the same order,
+as the real 215B ROM does there. Its error paths are checked against the 215B's own firmware (disassembled 2026-12-03;
+addresses below are in it) and the 215 manual. The real 215's trace (analyzer, 2026-12-02) set how it transfers and how
+quickly it must answer. `gateware/build.sh i215` builds it.
+
+| File | What |
+|---|---|
+| `i215/i215_top.v` | the pins (`card_io.v`), the wake-up port, the INT line, the LEDs and the settings (R2.7) |
+| `i215/i215_ctl.v` | the host protocol and the functions, with a 4 KB buffer: one sector, and the board's 2 KB RAM |
+| `i215/oplog.v` | a line per operation on the serial port |
+| `rtl/mb_master.v` | bus-master cycles, one at a time, through `rtl/arbiter.v` (B10) |
+| `rtl/sd_spi.v` | the microSD in SPI mode: single-block reads and writes |
+
+### Wake-up port (R2.1, R2.2)
+
+An I/O write to 2063h, from the CPIO's 8088 (the byte on DAT0–7) or the SPU's 8086 (an odd byte on DAT8–F, BHEN/
+low), answered at once: XACK/ is released straight from IOWC/ (B8). 02h resets the controller and holds it; 00h lets it
+go; 01h is a channel attention. Every write clears the INT line. The first attention after a reset reads the WUB (its
+bus-width byte and the CCB pointer) and clears the CCB's busy byte; each later one starts an operation.
+
+### An operation (R2.3)
+
+In the firmware's order:
+
+1. The WUB's CCB pointer; the CCB's busy byte set FFh, and channel 2's busy byte 00h if the last operation set it;
+   the CCB's CIB pointer, the CIB's IOPB pointer.
+2. The IOPB's fields: device, unit, function, modifier, cylinder, head, sector, buffer, count.
+3. The function (below), then the actual count into the IOPB.
+4. The CIB's status semaphore, read until it's 00h: every 100 µs, with the bus let go between.
+5. The status; the semaphore FFh; the CCB's busy byte 00h; channel 2's busy byte FFh. Then the INT line (W19) low
+   until the next wake-up write, unless modifier bit 0 is set.
+
+| Function | What it does |
+|---|---|
+| 00 Initialize | Reads the 8-byte drive table; only its cylinder count matters. With cylinders, it looks for the drive, and units 1–3, which have none, are not ready (D1h–F1h, hard error E), as the firmware posts it (0297h): the power-up test's first round, which then prints NOT INSTALLED. A table of zeros passes any unit without looking: the boot ROM and iNDX send units 1–3 zeros. Actual count CFCE7B45h for unit 0 (`& 3 == 1`, the 215B's mark, R2.5), 8 for the others, either way. About 20 µs: iNDX polls for only 50 µs before falling back to 1.74 s. |
+| 01 Transfer Status | 12 bytes, as the manual's Table 3-1: the last error's hard-error word, the soft-error byte, then the failed operation's cylinder, head and sector twice (desired and actual), and retries. |
+| 04 Read, 06 Write | Unit 0, a sector at a time through the buffer; a short last sector is written out with zeros. Units 1–3: not ready. Past the geometry (R2.6): invalid address. |
+| 0E Buffer I/O | The board's 2 KB RAM, 4000–47FFh: the cylinder field is the board address; head FFh into the board, 00h out. |
+| 0F Diagnostic | Done at once. |
+| others | Invalid command, as the firmware's 00B9h. The NRM issues none of them (`roles.md`). |
+
+Status: bit 0 done, bits 4–5 the unit; an error adds bit 7 (summary) and bit 6 (hard), so every error here posts C1h
+with the unit (the firmware's 00E4h). Hard-error bits (Transfer Status bytes 0–1, the manual's Table 3-2): B invalid
+command, C sector not found (a microSD block that failed), D invalid address, E not ready; a unit byte with bits
+outside 13h gets D and E (the firmware's 0059h). A Read takes about 320 µs a sector in the bench; the 215B takes 70 µs
+plus 652 µs a sector.
+
+### Bus master (B6, B7, R2.8)
+
+`mb_master.v` asks the arbiter for the bus. It waits 80 ns after taking BUSY/ (R2.8), sets MASTER, and drives the A
+sides a clock later. Each cycle: address, BHEN/ and write data 60 ns before the command; the command until XACK/ and at
+least 100 ns; 60 ns after it; XACK/ seen high and 100 ns before the next command; no XACK/ in 1 ms ends the cycle (B7).
+
+Transfers are made as the real 215 makes them: a word at an even address with BHEN/ low; a byte, even or odd, on
+DAT0–7 with BHEN/ high; a word at an odd address as two bytes. Between the cycles of a run it keeps the bus until
+another master asserts CBRQ/ (W18, any request). It lets go while it waits on the semaphore or the microSD.
+
+### microSD (C1)
+
+SPI mode, SDSC or SDHC: CMD0, CMD8, ACMD41, CMD58 (block or byte addresses), CMD16 (512 bytes), then CMD17 and CMD24
+for one block each. 400 kHz to start, 25 MHz after; MISO is taken at SCLK's falling edge. With no card it tries again
+every 0.5 s, and the LED stays red.
+
+The image is raw, with no filesystem: block = (cylinder × 5 + head) × 23 + sector, from block 0 (`IMAGE_LBA`). That's
+60,375 blocks (30.9 MB) for `Wini_P35`. Writes go to the card, so keep a copy of the image. To make the card from the
+emulator's CHD of the recovered Priam image:
+
+1. `chdman extractraw -i wini0.chd -o wini0.img` (30,912,000 bytes)
+2. `diskutil list`: note the card's disk number, N
+3. `diskutil unmountDisk /dev/diskN`
+4. `sudo dd if=wini0.img of=/dev/rdiskN bs=1m`
+
+### Serial log
+
+A line per operation at 1 Mbaud on the iCELink's port, in hex: unit, function, modifier, cylinder, head, sector,
+buffer address, count (low 16 bits), status, actual count (low 24 bits). Up to 16 lines wait their turn; more are
+dropped. An Initialize of unit 0:
+
+```
+0 00 0001 0000 00 00 20BD9 0000 01 CE7B45
+```
+
+### Settings (R2.7)
+
+Parameters of `i215_top.v`, fixed at build time until C2 is decided:
+
+- WUA 2063h; the port decoded from all 16 address bits (S2-2);
+- INT2 (W19);
+- a 16-bit data bus (S2-1);
+- release on any request (W18), with CBRQ/ driven (W23);
+- the image's first block.
+
+LEDs: red until the card is ready and the microSD has started; then green, and blue while it holds the bus.
+
 ## Verification
 
 ### Bench (V1)
@@ -273,6 +373,20 @@ models and spec checkers come from the card's earlier microcontroller design.
   still coming back, a read straight after a write to the same block, row and bank changes, refreshes while idle,
   mid-run and at each clock around a row opening, reinits straight after blocks; every read checked against what was
   written.
+- **215** (`bench_215.py`: `tb_card.v` built with ROLE_215): the host writing the wake-up port as the CPIO and as
+  the SPU, a memory board holding the blocks and buffers, and a microSD in SPI mode (SDHC). The checks follow the
+  MAME model and the real 215's trace:
+  - the first attention;
+  - Initialize of units 0–3, each within 50 µs with the 215B's actual count: units 1–3 not ready with a table, and
+    passed with a table of zeros;
+  - Diagnostic's INT, and the wake-up write that clears it;
+  - the status semaphore wait;
+  - hard errors (not ready, invalid address, invalid command, a bad unit byte), each with Transfer Status's layout
+    and bits after it;
+  - a unit with no drive;
+  - Read across a track into an odd address, and Write with a short sector, both read back byte for byte;
+  - Buffer I/O in and out;
+  - the serial log's lines.
 - **Checks:**
   - every cycle the masters ran is in the trace, every field right and times within a sample; every edge of the
     event lines is an event, with BUSY/, CBRQ/ and BPRN/'s place after BCLK/ to a sample; cycles that break the rules
@@ -301,7 +415,8 @@ nextpnr: the 100 MHz domain closes at −6 (108–120 MHz over five seeds with t
 CBRQ/ and BPRN/ land in their input DDR registers, and the SDRAM's 36 registers (clock, commands, address, data out and in) in their I/O
 cells. For
 the roles (Role stubs, below), the three arbitration inputs and four outputs sit in their I/O cells, the inputs with the
-zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell.
+zero-hold delay, all clocked from BCLK/'s dedicated route, inverted in the cell. The 215 role closes at 106 MHz in 2,105
+LUTs (8 %) and 4 block RAMs (2026-12-03).
 
 ### Role stubs (pinout)
 
@@ -332,3 +447,7 @@ system.
    INIT/ held until the FPGA releases it.
 3. **In the NRM** (V5): statistics first (O1–O3, the edges after BCLK/), then traces: a boot from RESET, and the real
    215's wake-up writes and its DMA to the WUB, CCB, CIB and IOPB (`roles.md`).
+4. **As the 215 in the NRM:** the real 215 out, and the card in its slot (both answer 2063h; slot 12 saw BPRN/
+   always high); the image on the microSD (215, microSD); the serial log open. Expected, in order: the power-up
+   test's 215 test (Diagnostic, Initialize of units 0–3 twice, Buffer I/O in and out), then the boot ROM's
+   Initialize and Reads, then iNDX.

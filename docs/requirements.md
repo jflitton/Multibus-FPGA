@@ -26,7 +26,7 @@ here is a design choice unless it's tagged **[decided]**. The signal table ([`si
 | **S1** | **A general Multibus I (IEEE 796) card:** anything a 796 board can do on P1, plus 24-bit addressing on P2. The first system is the NDS-II NRM, and its first job there is the **iSBC 215**, keeping the disk on SD so the Priam can retire. iLBX on P2 is out of scope. | [decided] 2026-11-14 |
 | **S2** | **Preserve the ability to take any role:** the NRM's boards in §2 as the first concrete targets, and the generic 796 functions in R7. Rev A only has to run the analyzer and the 215. | [decided] 2026-11-14 |
 | **S3** | **The bus logic lives in an FPGA.** Module: iCESugar-Pro v1.3 (Lattice LFE5U-25F, 24K LUTs, 32 MB SDRAM, on-module microSD slot, iCELink USB) on a carrier in a right-angle SO-DIMM socket. | [decided] 2026-11-14 |
-| **S4** | Bus behaviour is logic in the FPGA, not code on a CPU. Whether the 215's host protocol is a state machine or a soft CPU is decided later. | [decided] 2026-11-14 |
+| **S4** | Bus behaviour is logic in the FPGA, not code on a CPU. The 215's host protocol is a state machine (`i215_ctl.v`): the functions the NRM issues need no 8089 (R2.4). | [decided] 2026-11-14 |
 | **S5** | **No second processor.** Every spare FPGA pin goes to one expansion connector (P4); a radio, if a role ever needs one (the 550), is just an adapter on it. | [proposed] |
 | **S6** | **Rev A connects every P1 signal line to the FPGA** through drivers and receivers that meet §3, and A20–A23 through the 24-bit adapter (P3), so any role is possible with a new bitstream, not new hardware. | [proposed]; follows from S1, S2 |
 | **S7** | Parts: leaded, long-term, multi-source where possible; no BGA soldered on the carrier (the module's BGA is factory-assembled). State the availability horizon of key parts. | [decided] 2026-11-14 (parts preferences) |
@@ -60,7 +60,7 @@ What each role needs from the bus. "Rev A" says whether Rev A must run it or onl
 | **R2.1** | **Wake-up port** (write-only): 00h clears interrupt and reset, 01h starts, 02h resets. Port address and WUB address set by a 16-bit wake-up address (WUA): port = WUA, WUB = WUA × 16. NRM: port 2063h, WUB 20630h. | [HRM] ch. 3; [NRM] |
 | **R2.2** | Answer the wake-up write within **8 µs** (tXACK). | [796]; [HRM] tACC |
 | **R2.3** | Run the 8089 channel protocol as the 215 does: WUB → CCB → CIB → IOPB; BUSY bytes, semaphores, status posting. | [HRM] ch. 3, App. A |
-| **R2.4** | Implement the IOPB functions iNDX and the NRM boot ROM actually issue. **Which ones: [open]** (log them in an emulator). CCW = 03h, iSBX programs and Buffer I/O downloads need an 8089 and are out of scope unless the log shows them. | `roles.md`; README |
+| **R2.4** | Implement the IOPB functions the NRM issues (logged in the emulator and on the real NRM, 2026-12-02): 00 Initialize, 04 Read, 06 Write and 0F Diagnostic (power-up test, boot ROM, iNDX); 0E Buffer I/O, in and out of the board's RAM (power-up test); 01 Transfer Status (boot ROM, when the disk isn't ready). CCW = 03h, iSBX programs and Buffer I/O downloads need an 8089, and nothing uses them. | `roles.md` |
 | **R2.5** | Identify as a **215B**: after Initialize, `IOPB.actual_count & 3 == 1`, or the boot ROM stops with error 3F02. | [NRM] |
 | **R2.6** | Geometry of `Wini_P35`: 525 cylinders, 5 heads, 23 sectors of 512 bytes, 11 alternate cylinders. The disk image holds the recovered Priam image. | [NRM] |
 | **R2.7** | Settings that were switches/jumpers become configuration: WUA; S2-1 8/16-bit data bus; S2-2 8/16-bit I/O address; W19 interrupt line (NRM: presumably INT2); W18 release-on-any-request vs higher-priority-only; W23 common bus request mode. | [HRM] ch. 2; [NRM] |
@@ -168,7 +168,7 @@ Applies to every role. Times are at the card's edge connector.
 
 | ID | Requirement | Source |
 |---|---|---|
-| **C1** | Disk images live on the module's microSD. Raw image or files in a filesystem: **[open]**, decided with S4. | [module]; S4 |
+| **C1** | Disk images live on the module's microSD, raw, from block 0 (`gateware.md`, 215). | [module]; S4 |
 | **C2** | Role and settings (R2.7) are chosen without changing hardware. Mechanism (settings on SD, one bitstream per role, carrier DIP switches): **[open]**. | [proposed] |
 | **C3** | Bitstream updates over the module's USB (iCELink drag-and-drop). A new module is programmed on the bench before it first goes into a system: it ships with a demo bitstream that could drive the bus. | [module] |
 
@@ -190,9 +190,9 @@ Applies to every role. Times are at the card's edge connector.
 | O1 | Which board drives BCLK/, CCLK/, INIT/; BCLK/ frequency | R4.3 | analyzer (R1.3) |
 | O2 | Serial or parallel priority; order of masters | B14 | analyzer, or inspect the backplane |
 | O3 | Does anything use LOCK/, INH1/, INH2/, INTA/? | R3.3 | analyzer |
-| O4 | Which IOPB functions iNDX and the boot ROM issue | R2.4 | emulator log |
+| O4 | Which IOPB functions iNDX and the boot ROM issue | R2.4 | answered 2026-12-02 (emulator log, analyzer trace): R2.4 |
 | O5 | P2 pinout and voltages per slot | P1, P4 | Series IV schematics (CPIO), 550 schematics, trace the backplane (SPU, CSU) |
 | O6 | How role and settings are selected | C2 | decide with the gateware |
-| O7 | Raw image vs filesystem on SD; FSM vs soft CPU for the 215 protocol | C1, S4 | decide with the gateware |
+| O7 | Raw image vs filesystem on SD; FSM vs soft CPU for the 215 protocol | C1, S4 | answered with the gateware, 2026-12-02: a raw image and a state machine |
 | O8 | Module fallback if the iCESugar-Pro disappears (Colorlight i5/i9 share the socket but **not** a verified pin map) | S3 | unverified lead: compare the Colorlight boards' pinouts with the iCESugar-Pro's |
 | O9 | CSU's 8741 (104674-001): the host side is read out of the CPIO ROMs (`roles.md`, 2026-11-18). Still to confirm: the map after boot (30000–3FFFF and 60000–CFFFF) | R3 | on the real NRM: check that D0000–DFFFF stops answering after boot |

@@ -111,6 +111,12 @@ module IFS1P3DX (input wire D, SP, SCLK, CD, output reg Q = 1'b0);
         end
 endmodule
 
+// DELAYG: an input's fixed delay. arbiter.v's SCLK_ZEROHOLD trades input setup for zero hold at an I/O register
+// clocked from a pin; here a pass-through, later by up to 1 ns.
+module DELAYG #(parameter DEL_MODE = "USER_DEFINED", parameter integer DEL_VALUE = 0) (input wire A, output wire Z);
+    assign #(`MTM(0.0, 0.5, 1.0)) Z = A;
+endmodule
+
 // BB: bidirectional pin, driven from I unless T.
 module BB (input wire I, T, output wire O, inout wire B);
     assign B = T ? 1'bz : I;

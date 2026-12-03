@@ -1,5 +1,5 @@
 // The bus arbiter for a master, as an 8289 does it (B10-B14; docs/gateware.md, Arbitration sampler). A first
-// version, for the 215 stub.
+// version, for the 215 stub; the 215 role uses it too.
 //
 // On BCLK/'s falling edge: BPRN/, BUSY/ and CBRQ/ are registered in their I/O cells through the zero-hold input
 // delay, and BREQ/, BPRO/ (through REQ and the gate), BUSY/ and CBRQ/ move from output registers in their I/O cells,

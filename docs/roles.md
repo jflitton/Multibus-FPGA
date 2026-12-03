@@ -27,6 +27,21 @@ Facts tagged [NRM] were established on a real NRM or read from its ROMs.
 - The boot ROM insists on a **215B**: after Initialize it requires `actual_count & 3 == 1`, otherwise error 3F02.
 - `Wini_P35` geometry: 525 cylinders, 5 heads, 23 sectors of 512 bytes, 11 alternate cylinders.
 
+**What the NRM issues** [NRM, 2026-12-02: the 215B ROM booting iNDX in the MAME model, the analyzer on the real NRM,
+and the power-up test's code]:
+- **The power-up test** (U68, on every reset), polling with no interrupt: Diagnostic; Initialize of units 0–3 with the
+  drive table, then again with a table of zeros; Buffer I/O, 1,536 bytes into the board's RAM at 4000h and back. On a
+  failure the NRM stops in the monitor before the boot ROM runs.
+- **The boot ROM, then iNDX on the SPU:** Initialize of units 0–3, Diagnostic, Reads; iNDX resets the 215 and moves the
+  blocks into CSU memory, then Initialize, Diagnostic, Reads and Writes. 120 operations to the logon.
+- **Functions:** 00 Initialize, 04 Read, 06 Write, 0F Diagnostic; 0E Buffer I/O in the power-up test; 01 Transfer
+  Status when unit 0 isn't ready. Read, Write and Diagnostic raise the interrupt; Initialize doesn't (modifier bit 0).
+- **Units 1–3 have no drive.** The 215B's firmware looks for a drive only when Initialize's table has cylinders, and
+  fails a missing one as not ready: status D1h–F1h, hard error E. The power-up test sends every unit the real table
+  first, prints `DRIVE n NOT INSTALLED` for a unit that times out or fails with E, then sends those units a table of
+  zeros, which passes. The boot ROM and iNDX send units 1–3 zeros, so they pass: 11h–31h, actual count 8. iNDX polls
+  for an Initialize's status for only about 50 µs; any slower and it waits 1.74 s a unit.
+
 **Bus signals:** 49 [HRM Table 2-1]:
 - ADR0–13, DAT0–F, BHEN;
 - MRDC/MWTC out, IOWC in, XACK;
@@ -38,16 +53,17 @@ P2 isn't used.
 
 **Approach:**
 - Implement the IOPB functions at the command level over flat disk images.
-- Develop it as a device in a MAME model of the NRM and boot iNDX on it before building hardware.
+- Develop it as a device in a MAME model of the NRM and boot iNDX on it before building hardware. Done 2026-12-02:
+  it makes the same 120 operations as the 215B ROM, and leaves the disk image byte for byte the same.
 - **That can't support three features that run 8089 code:** CCW = 03h (an 8089 program in host memory, HRM §3-32),
-  executing iSBX I/O programs, and Buffer I/O downloads. iNDX is expected not to use them; log the function codes
-  to be sure.
+  executing iSBX I/O programs, and Buffer I/O downloads. The logs show nothing in the NRM uses them.
 - **Fallback:** an 8089 emulator running the genuine ROM, which is how MAME models the 215G (`isbc_215g.cpp`). On the card
   that would need a soft CPU in the FPGA (`requirements.md` S4).
 
 **Variants:** each variant becomes a "personality": its version code, command set and quirks.
 - Available:
-  - the 215B ROM, plus Eric Smith's commented disassembly;
+  - the 215B ROM, plus Eric Smith's commented disassembly; our own disassembly of it (2026-12-03) settled the error
+    statuses and codes;
   - the 215D ROMs (Series IV);
   - the 215G ROM, in MAME.
 - Missing: any 215A ROM, and the 215G manual.
