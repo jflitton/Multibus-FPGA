@@ -7,7 +7,7 @@
 //   0  decoded; a write goes into the RAM; a read's RAM address is in
 //   1  DAT_DIR high, for a read: XD turns towards the bus
 //   2  the FPGA drives the read data, now that XD no longer drives its A side
-//   3  XACK/: the data a clock ahead (tDXL; signals.md, Timing paths)
+//   3  XACK/: the data a clock ahead (tDXL; carrier.md, Timing paths)
 // XACK/, DAT_DIR and the data drive drop straight from the command and INH pins, not through the synchroniser, so
 // they are released within B8's 65 ns of the command's end and R3.3's 100 ns of an inhibit; the registers follow
 // when bus_in.v sees the end.

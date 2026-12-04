@@ -1,4 +1,4 @@
-// The carrier's pins in, and the card's bring-up (docs/gateware.md, Pins and safe state; docs/signals.md, Control
+// The carrier's pins in, and the card's bring-up (docs/gateware.md, Pins and safe state; docs/carrier.md, Control
 // pins at power-up): every bus line the FPGA receives, made active high in this one place, the INT lines through the
 // shift registers, BUF_OE_N and INIT_EN.
 //
@@ -9,7 +9,7 @@
 //   3. 10 µs for the input flops;
 //   4. INIT_EN low: INIT/ released (B18), and `ready`.
 // The bus drivers (MASTER, DAT_DIR, the bus lines a role drives, the Q enables, BREQ_N, REQ, the clock outputs) are
-// the top level's: the analyzer ties them off (R1.2); a role holds them in their signals.md states until `ready`.
+// the top level's: the analyzer ties them off (R1.2); a role holds them in their carrier.md states until `ready`.
 // The INT enables are held off here until then.
 
 module card_io #(

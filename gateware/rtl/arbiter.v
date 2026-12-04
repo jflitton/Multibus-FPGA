@@ -3,7 +3,7 @@
 //
 // On BCLK/'s falling edge: BPRN/, BUSY/ and CBRQ/ are registered in their I/O cells through the zero-hold input
 // delay, and BREQ/, BPRO/ (through REQ the gate) and CBRQ/ move from output registers in their I/O cells, so each is
-// the I/O cell's clock-to-out after the edge (B11; signals.md, Timing paths). The bus is taken on what that same edge
+// the I/O cell's clock-to-out after the edge (B11; carrier.md, Timing paths). The bus is taken on what that same edge
 // sampled, as an 8289 takes it: BUSY/ moves from an output register on BCLK/'s rising edge, half a period later
 // (52 ns on the NRM, so BUSY/ is down about 70 ns after the edge, B11's limit, and before the next edge's 25 ns
 // setup). Deciding an edge later would let a higher-priority master that asked at the edge between take the bus as

@@ -1,4 +1,4 @@
-// The INT lines through the carrier's shift registers (docs/signals.md, SR). Each frame, 8 clocks at 10 MHz shift
+// The INT lines through the carrier's shift registers (docs/carrier.md, SR). Each frame, 8 clocks at 10 MHz shift
 // the enables into the '595 and the levels loaded last frame out of the '165; then a low pulse on SR_STB reloads the
 // '165, and its rising edge latches the '595's outputs. 90 system clocks, 0.9 µs, a frame.
 //

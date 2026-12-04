@@ -1,4 +1,4 @@
-// The iSBC 215's host protocol at the command level (docs/gateware.md, 215 role; docs/roles.md): the logic of the
+// The iSBC 215's host protocol at the command level (docs/gateware.md, 215B role): the logic of the
 // MAME model that boots iNDX in nrm-mame (isbc215_cmd.cpp), checked against the 215B's own firmware (addresses in
 // it are given in hex below) and the 215 manual. Every host access goes through mb_master.v; sectors come from
 // sd_spi.v.

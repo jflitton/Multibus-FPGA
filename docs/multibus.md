@@ -1,7 +1,7 @@
 # Multibus I: what the specs say
 
-The bus as the specs define it, independent of any card design: pins, drivers and terminations, P2's conventions,
-and timing. The card's own use of each line is in [`signals.md`](signals.md); its requirements in
+The bus as the specs define it, apart from any card design: pins, drivers and terminations, P2's conventions, and
+timing. The card's own use of each line is in [`carrier.md`](carrier.md), and its requirements in
 [`requirements.md`](requirements.md).
 
 ## Sources
@@ -225,8 +225,8 @@ between the top and the bottom of the chain. AP-51 says the same: about three 82
 
 ### What the real iSBC 215 does [HRM Fig. 2-2]
 
-The NRM's other boards have been working with these, so they bound what that system tolerates:
-- **It needs BCLK/ ≥ 125 ns (≤ 8 MHz), low ≥ 65 ns, high ≥ 35 ns.** So the NRM's BCLK/ is probably 8 MHz or slower.
+- **The manual asks for BCLK/ ≥ 125 ns (≤ 8 MHz), low ≥ 65 ns, high ≥ 35 ns.** The NRM's BCLK/ measures 9.83 MHz
+  on the analyzer, and its 215B works there anyway.
 - As a slave, its wake-up port answers within 8 µs (tACC), and it releases XACK/ up to 100 ns after the command
   (tXKO). That's later than the spec's 65 ns.
 - As a master, it removes its command up to 750 ns after XACK/ (tXKCO). It waits 50 ns after taking BUSY/ before
@@ -234,6 +234,8 @@ The NRM's other boards have been working with these, so they bound what that sys
 
 ## Mechanical and power [796]
 
-- Board outline: Fig. 33 (12.00 × 6.75 in), P1 86-pin and P2 60-pin edge fingers. Thickness 0.062 ± 0.005 in.
-- Slot pitch 0.6 in; components ≤ 0.40 in above the board (0.42 in including warp), leads ≤ 0.093 in below (§4.1.1).
+- Board outline: Fig. 33, 304.8 × 171.45 mm (12.00 × 6.75 in), with P1 86-pin and P2 60-pin edge fingers. Thickness
+  1.57 ± 0.13 mm (0.062 ± 0.005 in).
+- Slot pitch 15.24 mm (0.6 in). Components no more than 10.2 mm (0.40 in) above the board, 10.7 mm (0.42 in)
+  including warp, and leads no more than 2.36 mm (0.093 in) below (§4.1.1).
 - Supplies +5 V, +12 V, −12 V: ±1 % at the supply, up to 2 % more at the card edge (Table 1).
