@@ -1,5 +1,7 @@
 # Multibus-FPGA
 
+![The Rev A board, assembled](images/multibus-fpga-rev-a.jpg)
+
 A Multibus I (IEEE 796) card with an FPGA on it. Load a different bitstream and it becomes a different board. Every
 P1 signal goes to the FPGA, and P2 can be reached through small adapter boards.
 
@@ -93,3 +95,14 @@ Everything else is hand-soldered.
 
 Program a new module on the bench before it first goes into a system. Modules ship with a demo bitstream that could
 drive the bus.
+
+## Licence and warranty
+
+The hardware and gateware are under CERN-OHL-S-2.0, and the software under GPL-3.0-or-later. Both are strongly
+reciprocal: if you share or sell a changed version, you share your changes too. [`LICENSE.md`](LICENSE.md) has the
+details, and [`CONTRIBUTING.md`](CONTRIBUTING.md) the terms for contributions.
+
+**No warranty, and not for production systems.** This is a hobby project for vintage computers, provided as is, with
+no warranty of any kind. It isn't designed, tested or certified for any system where a failure could cause harm or
+loss, including the industrial and other production systems that still run Multibus I. If you use it in one, you do
+so entirely at your own risk. [`LICENSE.md`](LICENSE.md) has the full disclaimer.

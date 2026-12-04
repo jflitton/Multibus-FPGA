@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Events (docs/gateware.md, Bus cycles): a record whenever BUSY/, CBRQ/, BPRN/, INIT/, LOCK/, INH1/, INH2/ or an INT
 // line changes, with all their levels, which changed, whether the card itself is holding INIT/, and the time since
 // BCLK/'s last falling edge in 5 ns samples (arb.v): to the earliest first sample among the lines that changed.

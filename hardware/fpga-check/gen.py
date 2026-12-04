@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Write a throwaway design that uses every pin in fpga-pins.csv the way the card does, plus its constraint file.
 # RX lines and the '165's output are inputs (BCLK_IN, CCLK_IN clock registers), XA/XB/XD/EXP are tri-state, the rest are
 # outputs. DAT_DIR and XACK_EN come straight from the command inputs, so nextpnr times the command-to-release path

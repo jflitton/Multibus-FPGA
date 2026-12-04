@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Build a bitstream for one top level (docs/gateware.md). Needs OSS CAD Suite on PATH, as hardware/fpga-check does:
 #   PATH=<oss-cad-suite>/bin:$PATH gateware/build.sh analyzer
 #   ... gateware/build.sh i215 CSU=1        # top-level parameters as NAME=VALUE

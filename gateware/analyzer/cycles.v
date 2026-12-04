@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Bus cycles (docs/gateware.md, Bus cycles): one record per command, from bus_in.v's filtered lines.
 //
 // A cycle runs from the clock any command is first seen to the clock none is. The address, BHEN/ and write data are

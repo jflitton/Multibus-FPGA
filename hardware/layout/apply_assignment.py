@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Rewire schematic pins from a REF.PIN=NET list (NET may be NC), by editing the global labels that sit on the pin ends:
 # rename a label, add one (oriented like its neighbours on the same symbol side) or remove one, and move the no-connect
 # flags to match. Then regenerate the netlist and check every listed pin; on any mismatch the schematic is restored.

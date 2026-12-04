@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The bus arbiter for a master, as an 8289 does it (B10-B14; docs/gateware.md, Arbitration sampler). A first
 // version, for the 215 stub; the 215 role uses it too.
 //

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The bus analyzer (docs/gateware.md, Analyzer; requirements R1). Pins as in hardware/fpga-pins.csv and
 // gateware/module-pins.csv.
 //

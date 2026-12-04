@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """uart.v at 1 Mbaud (docs/gateware.md, Host link; tb_uart.v).
 
   - receive: bytes back to back from a host 3 % slow, exact and 3 % fast, each at a random phase to the clock, all

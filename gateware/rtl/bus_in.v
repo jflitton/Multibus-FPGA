@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Every bus line the FPGA receives, synchronised to the 100 MHz clock and made active high: 1 = the bus line is low
 // (asserted). The lines pass the same flops, so lines that change together are seen together (docs/gateware.md,
 // Inputs).

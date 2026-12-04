@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The module's SDRAM at 100 MHz (docs/gateware.md, SDRAM): IS42S16160B (COLS 512, 32 MB) or IS42S16320D (COLS 1024,
 // 64 MB), CAS latency 3, burst length 1, one row open at a time.
 //

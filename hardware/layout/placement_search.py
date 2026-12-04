@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Search row arrangements of RX ('162244) and the five '126s along P1 13-42, with channels/gates assigned optimally,
 # for the shortest worst-case bus stub (finger -> devices on the line, chained, 45-degree routing).
 import json, math, itertools, sys

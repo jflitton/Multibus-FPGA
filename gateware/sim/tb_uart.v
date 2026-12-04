@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // uart.v at its real rate, 100 clocks a bit at 100 MHz (1 Mbaud), driven by bench_uart.py. tb_card.v runs the link
 // at 4 clocks a bit to keep the card's bench quick.
 

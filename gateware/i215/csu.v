@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The CSU role (R3; docs/gateware.md, CSU role): the NRM's Central Storage Unit, 512 KB in the module's SDRAM behind
 // the board's page map, with its 8741 as the CPIO's ROMs use it and as the real board answered on the analyzer
 // (2026-12-03). It sits in the 215 role's bitstream, so the 215's own transfers into the map come in on the m_ port

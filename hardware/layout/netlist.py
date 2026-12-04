@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # parse a KiCad sexpr netlist: comps {ref:(value,footprint)}, nets {name:[(ref,pin),...]}
 import re
 def parse(text):

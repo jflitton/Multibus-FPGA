@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The 215 role's log on the iCELink's serial port (docs/gateware.md, 215 role): a line for each operation and for
 // each disk image found on the microSD, 1 Mbaud, no flow control. Up to 16 lines wait their turn; more are dropped (a
 // line takes about 0.45 ms).

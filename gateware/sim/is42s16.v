@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The module's SDRAM for the bench: IS42S16160B (COLS 512), or IS42S16320D (COLS 1024). ISSI's timing, the slower
 // of the two data sheets: every command checked against the ones before it, every input's setup and hold checked
 // at the clock edge that takes it, and read data driven only from tAC after one edge to tOH after the next, X

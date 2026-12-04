@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The SDRAM test (docs/gateware.md, SDRAM), through sdram.v's block port.
 //
 //  1. The address lines one at a time: block 0 and each block 2^k, each with its own data, written and then read

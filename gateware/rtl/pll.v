@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The module's 25 MHz oscillator to the 100 MHz system clock and the SDRAM's clock (docs/gateware.md, Clock).
 // Settings from Trellis's ecppll: ecppll -i 25 -o 100 --clkout1 100 --phase1 <degrees> --dynamic (VCO 600 MHz).
 // CLKOS's phase is CPHASE + FPHASE/8 VCO cycles past CLKOP's, whose CPHASE is 2: PHASE eighths of a VCO cycle, 7.5°

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // A build check, not the CSU: its pin use, placed and timed (docs/gateware.md, Role stubs). It answers memory reads
 // and writes in an 8 KB window of block RAM at BASE, and reads of the 8741's two ports, as the CSU (R3) will: MRDC/
 // and MWTC/ in, XACK/ out, data out through XD, byte steering for 8- and 16-bit masters (B9, R3.2), INH1/ and INH2/

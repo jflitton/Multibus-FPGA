@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Re-sort the FPGA socket (J4) pins for the board as placed (carrier.md, FPGA pin assignment).
 #   The socket's left row escapes left and its right row right; below the socket the traces pass in the order left
 #   row top->bottom, right row bottom->top. Bus nets fill pins in that order, sorted by the x of their carrier pins

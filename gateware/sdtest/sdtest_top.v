@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Bring-up check of the module's microSD pins (docs/gateware.md, Bring-up), on the module alone with a card in. In
 // SPI mode, every half second: 80 clocks with the card deselected, then its reset command, CMD0 (40 00 00 00 00 95),
 // and up to 8 bytes for its answer, R1, which should be 01h (idle). That uses CLK, CMD (data to the card), DAT0 (from

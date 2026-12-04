@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // A role's bus-master cycles (docs/gateware.md, 215 role): one memory read or write at a time, through the
 // arbiter (arbiter.v), with the stub's timing (stub_215_top.v), B6 and B7:
 //   address, BHEN/ and write data out 6 clocks before the command (tAS, tDS >= 50 ns); the command until a clock after

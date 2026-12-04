@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The analyzer on the carrier: power-up, bring-up, and every bus line reaching the RTL (docs/gateware.md, Bench).
 
 Run through run_tests.py, which gives each test its own simulation, so each starts cold:

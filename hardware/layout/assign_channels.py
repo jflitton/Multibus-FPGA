@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Assign buffer channels, '126 gates and FPGA pins from the board as placed.
 #   Bus side: RX and '16245 channels in finger order (XB picks the 11 of its 16 channels that suit its fingers best);
 #   the 20 '126 gates of the five chips go to the 18 drivers, the INH2/ receiver and one spare, for the shortest

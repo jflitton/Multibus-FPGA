@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // A build check, not the 215: its pin use, placed and timed (docs/gateware.md, Role stubs). It does what the 215
 // does on the bus, in miniature: answers a write to its wake-up port (R2.1, R2.2), takes the bus (arbiter.v), reads
 // the word at the wake-up block, passes it out and back over the module's microSD pins, writes what comes back to the

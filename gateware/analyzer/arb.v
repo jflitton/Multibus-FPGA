@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // BUSY/, CBRQ/ and BPRN/ from their 5 ns samples (bus_in.v), filtered, with where each edge fell after BCLK/'s last
 // falling edge (docs/gateware.md, Events; Statistics).
 //

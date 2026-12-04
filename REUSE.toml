@@ -1,0 +1,18 @@
+version = 1
+
+# Licensing for files that can't carry an SPDX header. A header in the file itself takes precedence.
+
+[[annotations]]
+path = [
+    "README.md",
+    "LICENSE.md",
+    "CONTRIBUTING.md",
+    ".gitignore",
+    "docs/**",
+    "images/**",
+    "hardware/**",
+    "gateware/module-pins.csv",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Jeff Flitton"
+SPDX-License-Identifier = "CERN-OHL-S-2.0"

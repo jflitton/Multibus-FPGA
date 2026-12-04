@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Check fpga-pins.csv against the ECP5 toolchain's own package database (Project Trellis, LFE5U-25F, CABGA256):
 # every ball exists, is used once, and has the pad name and bank the CSV says. The database is the one beside
 # nextpnr-ecp5 on PATH: <suite>/bin/nextpnr-ecp5 and <suite>/share/trellis/database.

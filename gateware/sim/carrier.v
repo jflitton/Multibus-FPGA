@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The carrier, from the schematic's netlist. Written by gen_carrier.py; don't edit.
 
 module carrier (

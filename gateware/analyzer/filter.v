@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The filter and the trigger (docs/gateware.md, Trigger, filter, buffer), set by the host's ARM (link.v).
 //
 // `cfg` is ARM's 48 bytes as they came, byte 0 in bits 7:0:

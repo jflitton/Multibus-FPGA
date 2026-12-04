@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The 215's transfers (i215_ctl.v's bm_ port), each to the bus (mb_master.v) or, on a page the CSU role maps
 // (csu.v), to the CSU straight, with no bus cycle. A word at an odd address goes as two bytes, low byte first, each
 // routed by its own page, so a buffer running from the CSU's 30000-3FFFF into the SPU's 40000 splits right.

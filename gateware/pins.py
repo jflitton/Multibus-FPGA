@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Write the constraint file (LPF) for a gateware build from the two pin lists:
 #   ../hardware/fpga-pins.csv  the carrier's 106 pins (the PCB's pin map)
 #   module-pins.csv            the module's own: 25 MHz clock, RGB LED, iCELink serial, SDRAM, microSD

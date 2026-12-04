@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The bus analyzer's host tool (docs/gateware.md, Host tool), over the iCELink's USB serial port.
 
     analyzer.py status

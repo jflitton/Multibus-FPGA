@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The iCELink's serial port (docs/gateware.md, Host link): 8N1, DIV clocks a bit (100 at 100 MHz: 1 Mbaud).
 // No flow control, so both ends talk in blocks with a CRC-32 (analyzer/link.v).
 

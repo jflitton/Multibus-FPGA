@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Simulation models of the ECP5 primitives the gateware instantiates. Yosys has its own (as black boxes) for
 // synthesis; only the bench reads this file.
 

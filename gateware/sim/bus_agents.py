@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The rest of the Multibus for tb_card.v: BCLK/, other masters that arbitrate like Intel 8289s and run bus cycles once
 they hold the bus, serial or parallel priority, a memory board and an I/O board (docs/gateware.md, Bench).
 

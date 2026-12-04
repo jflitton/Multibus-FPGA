@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Dump what the placement search needs: pad offsets (inches, relative to footprint position) and bus-line demands.
 import sys, json, pcbnew
 b = pcbnew.LoadBoard(sys.argv[1])

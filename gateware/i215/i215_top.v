@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The iSBC 215 role (R2; docs/gateware.md, 215 role): a solid-state 215 for the NRM. Its disks are images on the
 // module's microSD, HD0*.img to HD3*.img on a FAT32 card (fat_scan.v); the host sees the 215B's wake-up port,
 // control blocks and functions (i215_ctl.v).

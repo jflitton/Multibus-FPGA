@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The bench: the card (carrier.v from the schematic, the analyzer's RTL, or with ROLE_215 the 215 role's) in a
 // Multibus slot. Python (bench_card.py, bench_215.py) plays the rest of the bus through the *_lo registers, the
 // power rails, and the FPGA's configuration.

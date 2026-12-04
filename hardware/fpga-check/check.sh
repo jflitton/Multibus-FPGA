@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Check fpga-pins.csv with the open-source ECP5 tools. Run it after any pin swap.
 # Needs OSS CAD Suite (github.com/YosysHQ/oss-cad-suite-build) on PATH; checked with the 2026-11-25 build:
 #   PATH=<oss-cad-suite>/bin:$PATH hardware/fpga-check/check.sh

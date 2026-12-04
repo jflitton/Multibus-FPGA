@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Write carrier.v, the bench's model of the carrier, from the schematic's netlist (docs/gateware.md, Bench).
 
     python3 gen_carrier.py            # exports the netlist with kicad-cli, writes carrier.v beside this file
@@ -121,7 +124,8 @@ def generate(text: str) -> str:
     if errors:
         sys.exit("FAIL:\n  " + "\n  ".join(errors))
 
-    lines = ["// The carrier, from the schematic's netlist. Written by gen_carrier.py; don't edit.", "",
+    lines = ["// SPDX-FileCopyrightText: 2026 Jeff Flitton", "// SPDX-License-Identifier: CERN-OHL-S-2.0", "",
+             "// The carrier, from the schematic's netlist. Written by gen_carrier.py; don't edit.", "",
              "module carrier ("]
     lines.append("    // P1\n    " + ",\n    ".join("inout wire %s" % b for b in bus) + ",")
     lines.append("    // the FPGA's pins (hardware/fpga-pins.csv)\n    " +

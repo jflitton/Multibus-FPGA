@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Bus stub of every P1 line on the board as wired: from the finger through every carrier pad on that net, nearest
 # first, in octilinear inches (45-degree routing), checked against B3's 18 pF. Load = finger 1 pF + 2.2 pF/in of
 # 0.2 mm trace on JLC04161H-7628 (0.21 mm prepreg) + each part's pin on the line (TI typicals): '162245 B pin 10 pF,

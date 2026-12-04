@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // sdram.v on its own with the SDRAM model, its block port driven by bench_sdram.py. Clocks, I/O cells and traces as
 // on the card (tb_card.v).
 

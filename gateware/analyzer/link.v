@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The host link (docs/gateware.md, Host link): commands from the iCELink's serial port, a reply to each.
 //
 // A command is a byte, its arguments (a fixed number of bytes for each, little-endian), then the CRC-32 of both

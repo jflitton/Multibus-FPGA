@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Build Multibus-FPGA.kicad_pcb from the schematic netlist: outline (IEEE 796 Fig. 33), ejector holes, card-guide keep-outs,
 # stackup (JLCPCB JLC04161H-3313), every footprint with its nets, and placement.
 # Run with KiCad's Python:  <kicad python3> build_board.py <hardware dir> <netlist>

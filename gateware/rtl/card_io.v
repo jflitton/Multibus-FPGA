@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The carrier's pins in, and the card's bring-up (docs/gateware.md, Pins and safe state; docs/carrier.md, Control
 // pins at power-up): every bus line the FPGA receives, made active high in this one place, the INT lines through the
 // shift registers, BUF_OE_N and INIT_EN.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 # Multibus P1/P2 edge-finger footprints and the ejector hole, from IEEE 796 Fig. 33 (handbook 210883-001 p. 4-6).
 # Origin = Fig. 33 datum (ejector-hole column, 0.25 in above the shoulder); +y is toward the finger edge.
 # Fingers stop 1.0 mm short of the edge: JLCPCB's bevel must be copper-free.

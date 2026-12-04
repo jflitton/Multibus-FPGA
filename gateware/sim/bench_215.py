@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The 215 role on the carrier (docs/gateware.md, 215 role), with tb_card.v built with ROLE_215. Run through
 run_tests.py, which gives each test its own simulation.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The module's microSD card in SPI mode (docs/gateware.md, 215 role): its start-up, then 512-byte block reads and
 // writes. SPI mode uses CLK, CMD (data to the card), DAT0 (from the card) and DAT3 (chip select); sdtest showed a
 // card answering on those four. Mode 0: the clock idles low, data changes after a falling edge, the card takes it on

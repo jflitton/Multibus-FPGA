@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Models of the carrier's chips, port pN = package pin N, so carrier.v (from the schematic's netlist) wires them as
 // the board does. Delays are TI's, at VCC = 3.3 V ± 0.3 V; `MTM(min, typ, max) picks one by the CORNER define:
 //   0 = min: fast silicon everywhere; hold checks are worst here.

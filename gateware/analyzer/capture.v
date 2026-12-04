@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The trace (docs/gateware.md, Trigger, filter, buffer): cycle and event records and markers, through a FIFO of 1024
 // records in block RAM, into the SDRAM ring.
 //

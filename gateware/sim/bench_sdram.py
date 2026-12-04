@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """sdram.v under mixed traffic, against the SDRAM model (docs/gateware.md, SDRAM, Bench).
 
 Runs of blocks in one row, either way; a write straight after reads still on their way back, and a read straight

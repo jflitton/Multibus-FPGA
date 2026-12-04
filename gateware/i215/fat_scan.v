@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // The 215 role's disk images on the microSD (docs/gateware.md, 215 role): files HD0*.img to HD3*.img in the root
 // directory of a FAT32 card are units 0-3, found each time the card starts up. A card whose block 0 doesn't end in
 // 55AAh is a raw image instead, all of it unit 0 from block 0.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Jeff Flitton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Build the bench at each timing corner and run the cocotb tests (docs/gateware.md, Bench).
 
     PATH=<oss-cad-suite>/bin:$PATH .venv/bin/pytest gateware/sim            # all corners

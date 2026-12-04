@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Jeff Flitton
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+
 // Statistics (docs/gateware.md, Statistics): always running, cleared only by `clear`. Read by word address: `rdata`
 // holds the word from the third clock edge after `raddr` changes, one a clock. Addresses 0x000-0x0FF are counts,
 // times and extremes (the map is at the read port, below; analyzer.py decodes it); from 0x400, a histogram count is
