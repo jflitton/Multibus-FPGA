@@ -96,6 +96,20 @@ Everything else is hand-soldered.
 Program a new module on the bench before it first goes into a system. Modules ship with a demo bitstream that could
 drive the bus.
 
+## Thanks
+
+I'd like to thank the following people and institutions, whose tireless archival work helped me tremendously:
+
+- Al Kossow ([bitsavers](https://bitsavers.org/))
+- Mark Ogden ([mark-ogden.uk](https://mark-ogden.uk/))
+- Eric Smith ([brouhaha/isbc215fw](https://github.com/brouhaha/isbc215fw))
+- Carl, and Dirk Best ([MAME](https://www.mamedev.org/): [`isbc_215g.cpp`](https://github.com/mamedev/mame/blob/master/src/mame/shared/isbc_215g.cpp) and the [8089 core](https://github.com/mamedev/mame/tree/master/src/devices/cpu/i8089))
+- Herb Johnson ([retrotechnology.com](https://www.retrotechnology.com/))
+- Trinity College Dublin's computer history archive ([Treasures catalogue](https://treasures.scss.tcd.ie/))
+
+And special thanks to my friend Bryan Graves for spotting, acquiring, and storing this beast of a machine, and for
+daring to dream that we could bring it back to life!
+
 ## Licence and warranty
 
 The hardware and gateware are under CERN-OHL-S-2.0, and the software under GPL-3.0-or-later. Both are strongly
