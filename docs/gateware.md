@@ -360,7 +360,7 @@ after XACK/ and at least 110 ns; 60 ns after it; XACK/ seen high and 100 ns befo
 Transfers are made as the real 215 makes them: a word at an even address with BHEN/ low; a byte, even or odd, on
 DAT0–7 with BHEN/ high; a word at an odd address as two bytes. Between the cycles of a run it keeps the bus until
 another master asks for it, by CBRQ/ (W18, any request) or BPRN/ high, through the arbiter's `asked`. It lets go while
-it waits on the semaphore or the microSD.
+it waits on the semaphore or the microSD. The arbiter then keeps BUSY/ until another master asks, as an 8289 does.
 
 ### microSD (C1)
 
@@ -423,6 +423,15 @@ These are parameters of `i215_top.v`, fixed at build time (C2):
 - a 16-bit data bus (S2-1);
 - release on any request (W18), with CBRQ/ driven (W23);
 - each unit's geometry until an Initialize sets it: 525 × 5 × 23 (`i215_ctl.v`).
+
+The NRM's own 215B has W18 on pins 1–3, which ties its 8289's ANYRQST low. W23 is on pins 1–2, which takes the
+8289's CBRQ to P1-29, and R7 holds CRQLCK high. The HRM's text has pins 2 and 3 of both jumpers swapped. Its schematic
+(Fig. 5-3, sheet 3) matches the board.
+
+With ANYRQST low, an 8289 gives a bus it's using only to a higher priority. But this one is strapped for an I/O bus
+(IOB/ low), so it also lets CBRQ/ take the bus whenever the 8089 is on its local bus. In a transfer between the
+board's RAM and system memory, that's every other cycle. So the card releases on any request, between the cycles of a
+run. With either setting, a bus the card holds but isn't using goes to CBRQ/, as it does on the real board.
 
 The LED is red until the card is ready and the microSD has started, then green, and blue while the card holds the bus.
 

@@ -58,7 +58,7 @@ Facts are marked with where they came from:
 | **R2.4** | Carry out the IOPB functions the NRM issues: 00 Initialize, 04 Read, 06 Write and 0F Diagnostic (power-up test, boot ROM, iNDX); 0E Buffer I/O into and out of the board's RAM (power-up test); 01 Transfer Status (boot ROM, when the disk isn't ready); 02 Format (iNDX's FORMAT). Nothing in the NRM uses CCW 03h, iSBX programs or Buffer I/O downloads, which need an 8089. | [NRM]: the MAME model's log and the analyzer's trace |
 | **R2.5** | Identify as a **215B**: after Initialize, `actual_count & 3 == 1`, or the boot ROM stops with error 3F02. | [NRM] |
 | **R2.6** | `Wini_P35` geometry: 525 cylinders, 5 heads, 23 sectors of 512 bytes, 11 alternate cylinders. The first disk image is the recovered Priam image. | [NRM] |
-| **R2.7** | The board's switches and jumpers become settings: the WUA; S2-1, an 8- or 16-bit data bus; S2-2, 8- or 16-bit I/O addresses; W19, the interrupt line (the NRM uses INT2); W18, release the bus to any request or only to a higher priority; W23, common bus request mode. | [HRM] ch. 2; [NRM] |
+| **R2.7** | The board's switches and jumpers become settings: the WUA; S2-1, an 8- or 16-bit data bus; S2-2, 8- or 16-bit I/O addresses; W19, the interrupt line (the NRM uses INT2); W18, release the bus to any request or only to a higher priority (the 8289's ANYRQST); W23, common bus request mode. The HRM's text swaps pins 2 and 3 of W18 and W23, and its schematic is right. | [HRM] ch. 2, Fig. 5-3; [NRM] |
 | **R2.8** | As master, wait at least 50 ns after taking BUSY/ before driving address and data, as the 215 does (tDB). | [HRM] Fig. 2-2 |
 
 ### R3 to R6

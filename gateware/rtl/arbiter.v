@@ -17,7 +17,8 @@
 //   then, BREQ/ low since the edge before, BPRN/ low and BUSY/ high at an edge: BUSY/ low, the bus is ours; until
 //   then CBRQ/ low while BUSY/ is low (W23, CBRQ_OUT)
 //   want gone: the bus is kept until another master asks for it: BPRN/ high (a higher priority), or CBRQ/ low
-//   (any request, W18, ANY_REQ); then BUSY/ lets go, and BREQ/ and BPRO/ at the next edge (R2.7)
+//   (any master, whatever W18 says: an 8289 gives an idle bus to CBRQ/ unless CRQLCK is low, and the 215 ties
+//   CRQLCK high; AP-51 A-115); then BUSY/ lets go, and BREQ/ and BPRO/ at the next edge
 // `have` rises only while `want` is seen and the bus is ours, so a role that raises `want` again and waits for
 // `have` never acts on a bus it is just giving up. `asked` tells a role holding the bus between cycles to let go
 // (B13): another master's CBRQ/ at an edge (W18, ANY_REQ; the card's own CBRQ/ left out), or BPRN/ high. A master
@@ -25,7 +26,7 @@
 // starts released.
 
 module arbiter #(
-    parameter integer ANY_REQ  = 1,  // W18: 1 = give the bus up on any request (CBRQ/), 0 = only to a higher priority
+    parameter integer ANY_REQ  = 1,  // W18, an 8289's ANYRQST: 1 = CBRQ/ ends a run too, 0 = only a higher priority
     parameter integer CBRQ_OUT = 1   // W23: 1 = assert CBRQ/ while waiting for a busy bus
 ) (
     input  wire clk,     // the system clock, for want and have
@@ -56,7 +57,7 @@ module arbiter #(
     wire req = want_s[3];                   // BREQ/ low since the edge before this one: the chain has seen it
     wire own = !own_n;
     wire prio = !bprn_s, free = busy_s, cbrq = !cbrq_s;
-    wire n_own = own ? want_b || prio && !(ANY_REQ && cbrq) : want_b && req && prio && free;
+    wire n_own = own ? want_b || prio && !cbrq : want_b && req && prio && free;
     wire n_req = want_b || own;
     wire n_cbrq = CBRQ_OUT && want_b && !own && !free;
     reg  cbrq_on_n = 1'b1;                  // CBRQ_EN's copy, inverted (a different D, so it isn't merged into it)
