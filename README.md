@@ -108,7 +108,7 @@ I'd like to thank the following people and institutions, whose tireless archival
 - Trinity College Dublin's computer history archive ([Treasures catalogue](https://treasures.scss.tcd.ie/))
 
 And special thanks to my friend Bryan Graves for spotting, acquiring, and storing this beast of a machine, and for
-daring to dream that we could bring it back to life!
+daring to dream that we could bring it back to life! (and also for dumping so very many ROMs)
 
 ## Licence and warranty
 
