@@ -16,3 +16,17 @@ path = [
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Jeff Flitton"
 SPDX-License-Identifier = "CERN-OHL-S-2.0"
+
+# The interactive BOM, made by InteractiveHtmlBom. The board data in it is CERN-OHL-S. The viewer code it carries is
+# InteractiveHtmlBom, Split.js and PEP under MIT, and lz-string under WTFPL.
+[[annotations]]
+path = "hardware/Multibus-FPGA-ibom.html"
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2026 Jeff Flitton",
+    "2018 qu1ck",
+    "Nathan Cahill",
+    "jQuery Foundation and other contributors",
+    "2013 Pieroxy <pieroxy@pieroxy.net>",
+]
+SPDX-License-Identifier = "CERN-OHL-S-2.0 AND MIT AND WTFPL"

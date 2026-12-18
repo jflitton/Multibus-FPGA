@@ -74,7 +74,8 @@ requirement.
 | [`docs/multibus.md`](docs/multibus.md) | the bus as the specs define it: P1 and P2 pins, drivers and terminations, timing, mechanical |
 | [`docs/gateware.md`](docs/gateware.md) | what runs in the FPGA: the shared bus logic, each role, the test bench, and bringing up a new board |
 | [`docs/references.md`](docs/references.md) | where to find the specs, manuals, firmware and data sheets |
-| [`hardware/`](hardware/) | the KiCad 10 project: one schematic sheet, the 4-layer PCB, and the FPGA pin map ([`fpga-pins.csv`](hardware/fpga-pins.csv)) |
+| [`hardware/`](hardware/) | the KiCad 10 project: one schematic sheet (each part with its MPN, Digi-Key and LCSC numbers), the 4-layer PCB, and the FPGA pin map ([`fpga-pins.csv`](hardware/fpga-pins.csv)) |
+| [`hardware/Multibus-FPGA-ibom.html`](hardware/Multibus-FPGA-ibom.html) | the interactive BOM, for building a board by hand: where each part goes, with its Digi-Key number and MPN |
 | [`hardware/fab/`](hardware/fab/) | Rev A Gerbers and drill files (`gerbers/`, and zipped for upload), and the assembly files for each assembler: `jlcpcb/` (BOM with LCSC part numbers, placement file) and `pcbway/` (BOM, placement file, assembly drawing) |
 | [`hardware/lib/`](hardware/lib/README.md) | symbols and footprints, each checked against its data sheet or drawing |
 | [`hardware/layout/`](hardware/layout/README.md) | the scripts that built the board outline, placement and pin assignment |
@@ -94,6 +95,10 @@ The PCB is a 4-layer JLCPCB stack (JLC04161H-7628) with bevelled edge fingers. U
 [`hardware/fab/jlcpcb/`](hardware/fab/jlcpcb/) or [`hardware/fab/pcbway/`](hardware/fab/pcbway/) have the assembler
 fit every surface-mount part, J4 the 0.6 mm-pitch SO-DIMM socket included. J3 and J5 (needed only for adapters) and
 the ejectors are fitted by hand. In the assembler's placement preview, check that C25's + band faces the gold fingers.
+
+To build a board by hand, download [`hardware/Multibus-FPGA-ibom.html`](hardware/Multibus-FPGA-ibom.html) and open it
+in a browser. It shows where each part goes, with its Digi-Key number, and has boxes to tick as parts are sourced and
+placed.
 
 Program a new module on the bench before it first goes into a system. Modules ship with a demo bitstream that could
 drive the bus.

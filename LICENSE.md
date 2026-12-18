@@ -56,6 +56,10 @@ These keep their own licences (they're "Available Components" in CERN-OHL-S's te
   KiCad's exception for designs made with them.
 - The TE_1473149-4 footprint started as an Ultra Librarian export, and was corrected against TE's drawing C-1473149.
 - The silkscreen's TeX Gyre Heros font, embedded in the board file, is under the GUST Font License.
+- `hardware/Multibus-FPGA-ibom.html` is made by
+  [InteractiveHtmlBom](https://github.com/openscopeproject/InteractiveHtmlBom). The viewer code in it is
+  InteractiveHtmlBom, Split.js and PEP, under the [MIT licence](LICENSES/MIT.txt), and lz-string, under the
+  [WTFPL](LICENSES/WTFPL.txt).
 
 ## No warranty, and not for production systems
 
